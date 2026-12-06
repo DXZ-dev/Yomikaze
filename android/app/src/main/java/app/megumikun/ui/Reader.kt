@@ -70,6 +70,8 @@ fun ReaderScreen(nav: NavHostController, chapterId: Long) {
     var ui by remember { mutableStateOf(true) }
     var bright by remember { mutableFloatStateOf(sp.getFloat("brightness", 0f)) }
     var brightShown by remember { mutableStateOf(false) }
+    var filt by remember { mutableIntStateOf(sp.getInt("readerFilter", 0)) }   // 0 sin filtro, 1 cálido, 2 sepia, 3 noche
+    var auto by remember { mutableIntStateOf(0) }                             // autoscroll: 0 apagado, 1 lento, 2 normal, 3 rápido
     var tick by remember { mutableIntStateOf(0) }       // se incrementa al usar los controles: reinicia la cuenta atrás
     var menuOpen by remember { mutableStateOf(false) }
     BrightnessEffect(bright)
@@ -159,6 +161,7 @@ fun ReaderScreen(nav: NavHostController, chapterId: Long) {
                 fun fromList(idx: Int): Int { var acc = 0; segs.forEachIndexed { i, sg -> val st = acc + (if (i > 0) 1 else 0); if (idx < st + sg.n) return segStart(i) + (idx - st).coerceAtLeast(0); acc = st + sg.n }; return total - 1 }
                 val ls = rememberLazyListState(initialFirstVisibleItemIndex = flat)
                 LaunchedEffect(ls) { snapshotFlow { ls.firstVisibleItemIndex }.distinctUntilChanged().collect { flat = fromList(it) } }
+                LaunchedEffect(auto) { if (auto > 0) { ui = false; while (true) { androidx.compose.runtime.withFrameNanos { }; ls.scrollBy(auto * 1.4f) } } }
                 var zs by remember(mid) { mutableFloatStateOf(sp.getFloat("zoom_$mid", 1f)) }
                 LaunchedEffect(zs) { sp.edit().putFloat("zoom_$mid", zs).apply() }
                 var zx by remember { mutableFloatStateOf(0f) }; var zw by remember { mutableIntStateOf(0) }
@@ -215,6 +218,8 @@ fun ReaderScreen(nav: NavHostController, chapterId: Long) {
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem(text = { Text(if (mode == "paged") "Cambiar a modo vertical" else "Cambiar a modo páginas") }, onClick = { mode = if (mode == "paged") "webtoon" else "paged"; sp.edit().putString("rm_$mid", mode).apply(); menu = false })
                             if (mode == "paged") DropdownMenuItem(text = { Text(if (rtl) "Leer de izquierda a derecha" else "Leer de derecha a izquierda") }, onClick = { rtl = !rtl; sp.edit().putBoolean("rd_$mid", rtl).apply(); menu = false })
+                            if (mode != "paged") DropdownMenuItem(text = { Text("Autoscroll: " + listOf("apagado", "lento", "normal", "rápido")[auto]) }, onClick = { auto = (auto + 1) % 4; menu = false })
+                            DropdownMenuItem(text = { Text("Filtro de color: " + listOf("ninguno", "cálido", "sepia", "noche")[filt]) }, onClick = { filt = (filt + 1) % 4; sp.edit().putInt("readerFilter", filt).apply(); menu = false })
                             DropdownMenuItem(text = { Text("Usar ajustes generales") }, onClick = { sp.edit().remove("rm_$mid").remove("rd_$mid").remove("zoom_$mid").apply(); mode = gMode; rtl = gRtl; menu = false })
                         }
                     }
@@ -222,6 +227,12 @@ fun ReaderScreen(nav: NavHostController, chapterId: Long) {
                     cur.ci.next.takeIf { it > 0 }?.let { x -> IconButton(onClick = { nav.navigate("reader/$x") { popUpTo("reader/$chapterId") { inclusive = true } } }) { Icon(Icons.Default.SkipNext, "Siguiente", tint = Color.White) } }
                 }
             }
+        }
+        // filtro de color sobre la página (no intercepta toques)
+        if (filt > 0) Box(Modifier.fillMaxSize().background(when (filt) { 1 -> Color(0x33FF9A3C); 2 -> Color(0x4D8B5A2B); else -> Color(0x59000000) }))
+        // el autoscroll se detiene con un toque largo o desde el menú
+        if (auto > 0) Surface(Modifier.align(Alignment.BottomEnd).padding(16.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(99.dp), color = Color(0xB3000000)) {
+            TextButton(onClick = { auto = 0 }) { Text("⏸ Autoscroll", color = Color.White) }
         }
         // franja del borde izquierdo: arrastrar arriba/abajo cambia el brillo (los toques normales pasan a la página)
         Box(Modifier.align(Alignment.CenterStart).fillMaxHeight(0.7f).width(26.dp).pointerInput(Unit) {
