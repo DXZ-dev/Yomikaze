@@ -21,16 +21,29 @@ export function renderAuth(root, mode, onDone, note) {
   let verify = false;
   if (register) fetch('/api/status').then((r) => r.json()).then((st) => { if (st.emailVerification) { verify = true; email.required = true; emailField.hidden = false; note2.textContent = 'Te enviaremos un correo para confirmar tu cuenta; al abrir el enlace queda activada al instante.'; } }).catch(() => {});
   const note2 = register && h('p', { class: 'muted small' }, 'Un administrador revisará tu solicitud antes de que puedas entrar.');
+  // "No soy un robot": prueba de trabajo invisible (SHA-256) que se resuelve al marcar la casilla
+  let captcha = null;
+  const hp = register && h('input', { type: 'text', name: 'website', tabIndex: -1, autocomplete: 'off', 'aria-hidden': 'true', style: 'position:absolute;left:-9999px;width:1px;height:1px;opacity:0' });
+  const humanState = register && h('span', { class: 'muted small' }, '');
+  const human = register && h('input', { type: 'checkbox', onChange: async (ev) => {
+    if (!ev.target.checked) { captcha = null; humanState.textContent = ''; return; }
+    ev.target.disabled = true; humanState.textContent = 'Verificando…';
+    try { captcha = await solveCaptcha(); humanState.textContent = '✓ Verificado'; }
+    catch { ev.target.checked = false; humanState.textContent = 'No se pudo verificar, inténtalo de nuevo'; }
+    ev.target.disabled = false;
+  } });
+  const humanRow = register && h('label', { class: 'field', style: 'display:flex;flex-direction:row;align-items:center;gap:10px' }, human, h('span', { style: 'margin:0' }, 'No soy un robot'), humanState);
   const btn = h('button', { class: 'btn primary', type: 'submit' }, setup ? 'Crear administrador' : register ? 'Enviar solicitud' : 'Entrar');
   const form = h('form', {
     class: 'stack',
     onSubmit: async (e) => {
       e.preventDefault();
       err.textContent = '';
+      if (register && !captcha) { err.textContent = 'Marca «No soy un robot» para continuar'; return; }
       if (newAccount && pass.value !== pass2.value) { err.textContent = 'Las contraseñas no coinciden'; return; }
       btn.disabled = true;
       try {
-        const result = await post(setup ? '/setup' : register ? '/register' : '/login', { username: user.value, password: pass.value, ...(register ? { language: language.value, email: email.value } : {}) });
+        const result = await post(setup ? '/setup' : register ? '/register' : '/login', { username: user.value, password: pass.value, ...(register ? { language: language.value, email: email.value, website: hp.value, captcha } : {}) });
         if (register) {
           form.replaceWith(h('div', { class: 'stack', role: 'status' },
             h('p', null, verify ? `Te enviamos un correo a ${email.value}. Abre el enlace para activar tu cuenta y luego inicia sesión. Revisa también la carpeta de spam.` : 'Solicitud enviada. Podrás iniciar sesión cuando un administrador apruebe tu cuenta.'),
@@ -50,6 +63,7 @@ export function renderAuth(root, mode, onDone, note) {
   newAccount && h('label', { class: 'field' }, h('span', null, 'Repite la contraseña'), pass2),
   register && emailField,
   register && h('label', { class: 'field' }, h('span', null, 'Idioma de lectura'), language),
+  register && humanRow, register && hp,
   err, btn);
   root.replaceChildren(h('div', { class: 'login' }, h('div', { class: 'card' },
     h('div', { class: 'brand' }, LOGO(), 'Yomikaze'),
@@ -70,4 +84,19 @@ export function offlineGate(root, onRetry) {
       h('h3', null, 'No se puede conectar con el servidor'),
       h('p', { class: 'muted' }, 'Comprueba que el servidor está encendido y que estás en la misma red. Cuando hayas iniciado sesión una vez en este dispositivo, podrás leer aquí lo que hayas guardado aunque el servidor no esté disponible.')),
     h('button', { class: 'btn primary', onClick: onRetry }, icon('refresh'), 'Reintentar'))));
+}
+
+/** Pide un desafío al servidor y busca un nonce con 16 bits de ceros en SHA-256(token:nonce). */
+async function solveCaptcha() {
+  const c = await (await fetch('/api/captcha')).json();
+  if (!c.token) throw new Error('captcha');
+  await new Promise((r) => setTimeout(r, 2200)); // el servidor exige que el desafío tenga >2 s
+  const enc = new TextEncoder();
+  for (let n = 0; n < 5_000_000; n++) {
+    const d = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(c.token + ':' + n)));
+    let z = 0;
+    for (const b of d) { if (b === 0) { z += 8; continue; } z += Math.clz32(b) - 24; break; }
+    if (z >= c.bits) return { token: c.token, nonce: String(n) };
+  }
+  throw new Error('captcha');
 }
