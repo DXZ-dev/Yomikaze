@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""Copia diaria de Yomikaze/Mangaku: base de datos (snapshot consistente), APK publicado y clave de firma."""
+import sqlite3, tarfile, os, time, glob, tempfile
+SRC="/root/mangaku/data"; DST="/root/backups/auto"; KEEP=14
+os.makedirs(DST, mode=0o700, exist_ok=True)
+stamp=time.strftime("%Y%m%dT%H%M%S")
+with tempfile.TemporaryDirectory(dir=DST) as tmp:
+    snap=os.path.join(tmp,"mangaku.db")
+    a=sqlite3.connect(f"file:{SRC}/mangaku.db?mode=ro", uri=True); b=sqlite3.connect(snap)
+    a.backup(b); b.close(); a.close()
+    ok=sqlite3.connect(snap).execute("pragma integrity_check").fetchone()[0]
+    if ok!="ok": raise SystemExit("integrity_check: "+ok)
+    out=f"{DST}/yomikaze-{stamp}.tar.gz"
+    with tarfile.open(out,"w:gz") as t:
+        t.add(snap,"mangaku.db")
+        for f in (f"{SRC}/megumikun.apk",f"{SRC}/megumikun.json","/root/.config/megumikun.jks","/root/.config/megumikun-sign.env"):
+            if os.path.exists(f): t.add(f, os.path.basename(f))
+    os.chmod(out,0o600)
+for old in sorted(glob.glob(f"{DST}/yomikaze-*.tar.gz"))[:-KEEP]: os.remove(old)
+print("ok",out,os.path.getsize(out))
