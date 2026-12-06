@@ -42,7 +42,8 @@ import kotlinx.serialization.Serializable
 @Serializable data class CopiesResp(val copies: List<ServerCopy> = emptyList())
 @Serializable data class Collection(val id: Long, val name: String, val count: Int = 0, val mangaIds: List<Long> = emptyList())
 @Serializable data class CollectionsResp(val collections: List<Collection> = emptyList())
-@Serializable data class Stats(val chaptersRead: Int = 0, val seriesRead: Int = 0, val library: Int = 0, val week: Int = 0, val month: Int = 0, val streak: Int = 0, val bestStreak: Int = 0)
+@Serializable data class Stats(val chaptersRead: Int = 0, val seriesRead: Int = 0, val library: Int = 0, val week: Int = 0, val month: Int = 0, val streak: Int = 0, val bestStreak: Int = 0, val level: Int = 1, val xp: Int = 0, val nextXp: Int = 100, val badges: List<Badge> = emptyList())
+@Serializable data class Badge(val id: String = "", val icon: String = "", val name: String = "", val desc: String = "", val have: Int = 0, val target: Int = 1, val done: Boolean = false)
 
 @Serializable data class AdminSource(val id: String = "", val name: String = "", val status: String = "unknown", val ms: Long = 0)
 @Serializable data class AdminInfo(val version: String = "", val sources: List<AdminSource> = emptyList(), val crashes: Int = 0, val lastBackupAt: Long = 0, val diskFree: Long = 0, val diskTotal: Long = 0, val downloadBytes: Long = 0)

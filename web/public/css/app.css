@@ -491,3 +491,11 @@ details.acc > .acc-body { padding: 0 16px 16px; display: flex; flex-direction: c
 .pw { position: relative; } .pw input { padding-right: 44px; }
 .pw .eye { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); background: transparent; border: 0; cursor: pointer; font-size: 1.1rem; padding: 6px 8px; border-radius: 8px; color: var(--muted); }
 .pw .eye:hover { background: var(--surface2); }
+
+/* nivel y logros */
+.xpbar{height:10px;border-radius:99px;background:var(--surface-2,#ffffff1a);overflow:hidden}
+.xpbar i{display:block;height:100%;background:linear-gradient(90deg,#7c5cff,#ff5c9d);border-radius:99px;transition:width .6s}
+.badges{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.badge{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;padding:12px 8px;border-radius:16px;border:1px solid var(--border,#ffffff1f);opacity:.55;filter:grayscale(.8)}
+.badge.on{opacity:1;filter:none;background:linear-gradient(160deg,#7c5cff22,#ff5c9d1a);border-color:#7c5cff66}
+.badge .bi{font-size:2rem;line-height:1.2}

@@ -129,6 +129,7 @@ private fun Shell(openManga: Long, consumed: () -> Unit, offlineMode: Boolean, o
                 composable("explore") { ExploreScreen(nav) }
                 composable("downloads") { DownloadsScreen(nav) }
                 composable("more") { MoreScreen(nav, onLogout) }
+                composable("achievements") { AchievementsScreen(nav) }
                 composable("updates") { UpdatesScreen(nav) }
                 composable("sources") { SourcesScreen(nav) }
                 composable("settings") { SettingsScreen(nav, onLogout, onChangeServer) }

@@ -133,6 +133,11 @@ export async function view(box, [idStr]) {
             }, icon(manga.inLibrary ? 'check' : 'plus'), manga.inLibrary ? 'En biblioteca' : 'Añadir a biblioteca'),
             zoneBtn,
             h('button', { class: 'btn icon-only', title: 'Actualizar', onClick: async () => { try { await loadManga(true); drawHead(); await loadChapters(true); toast('Actualizado', 'ok'); } catch (e) { toast(e.message, 'error'); } } }, icon('refresh')),
+            h('button', { class: 'btn', onClick: async () => {
+              const url = location.origin + '/m/' + id;
+              try { if (navigator.share) { await navigator.share({ title: manga.title, text: 'Mira «' + manga.title + '» en Yomikaze', url }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+              try { await navigator.clipboard.writeText(url); toast('Enlace copiado: pégalo a tu amigo', 'ok'); } catch { prompt('Copia este enlace:', url); }
+            } }, icon('share'), 'Compartir'),
             h('button', { class: 'btn', onClick: showAlternatives }, icon('swap'), 'Otras fuentes'),
             manga.inLibrary && !state.offlineMode && h('button', { class: 'btn', onClick: showCollections }, icon('folder'), 'Colecciones')),
           libSet && h('div', { class: 'row wrap lib-switches' },

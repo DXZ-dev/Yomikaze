@@ -27,6 +27,39 @@ type Stats struct {
 	PerDay       []DayCount  `json:"perDay"` // last 30 days
 	Genres       []NameCount `json:"genres"`
 	Sources      []NameCount `json:"sources"`
+	Level        int         `json:"level"`
+	XP           int         `json:"xp"`     // xp dentro del nivel actual
+	NextXP       int         `json:"nextXp"` // xp necesaria para subir
+	Badges       []Badge     `json:"badges"`
+}
+
+// Badge es un logro: se desbloquea al llegar a target.
+type Badge struct {
+	ID     string `json:"id"`
+	Icon   string `json:"icon"`
+	Name   string `json:"name"`
+	Desc   string `json:"desc"`
+	Have   int    `json:"have"`
+	Target int    `json:"target"`
+	Done   bool   `json:"done"`
+}
+
+func badges(st *Stats) []Badge {
+	mk := func(id, icon, name, desc string, have, target int) Badge {
+		return Badge{id, icon, name, desc, min(have, target), target, have >= target}
+	}
+	return []Badge{
+		mk("first", "🌱", "Primer capítulo", "Lee tu primer capítulo", st.ChaptersRead, 1),
+		mk("ch50", "📚", "Lector constante", "Lee 50 capítulos", st.ChaptersRead, 50),
+		mk("ch250", "🏆", "Devorador de tomos", "Lee 250 capítulos", st.ChaptersRead, 250),
+		mk("ch1000", "👑", "Leyenda", "Lee 1000 capítulos", st.ChaptersRead, 1000),
+		mk("s3", "🧭", "Explorador", "Lee 3 series distintas", st.SeriesRead, 3),
+		mk("s15", "🌍", "Trotamundos", "Lee 15 series distintas", st.SeriesRead, 15),
+		mk("st3", "🔥", "En racha", "3 días seguidos", st.BestStreak, 3),
+		mk("st7", "⚡", "Semana perfecta", "7 días seguidos", st.BestStreak, 7),
+		mk("st30", "🌋", "Imparable", "30 días seguidos", st.BestStreak, 30),
+		mk("lib10", "⭐", "Coleccionista", "10 obras en tu biblioteca", st.Library, 10),
+	}
 }
 
 // ReadingStats summarises a user's activity from the progress table.
@@ -88,6 +121,15 @@ JOIN manga m ON m.id=c.manga_id WHERE p.user_id=? AND p.read=1 AND (m.adult=0 OR
 		}
 	}
 	st.BestStreak = best
+	// nivel: 10 XP por capítulo; cada nivel pide 100 XP más que el anterior
+	xp, lvl, need := st.ChaptersRead*10, 1, 100
+	for xp >= need {
+		xp -= need
+		lvl++
+		need += 100
+	}
+	st.Level, st.XP, st.NextXP = lvl, xp, need
+	st.Badges = badges(st)
 	grows, err := a.DB.Query(`SELECT m.genres FROM progress p JOIN chapters c ON c.id=p.chapter_id JOIN manga m ON m.id=c.manga_id
 WHERE p.user_id=? AND p.read=1 AND (m.adult=0 OR ?=1)`, userID, ad)
 	if err == nil {

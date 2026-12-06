@@ -5,6 +5,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.ui.draw.alpha
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -101,6 +103,12 @@ fun MangaScreen(nav: NavHostController, id: Long) {
                         if (nxt.isEmpty()) scope.launch { snack.showSnackbar("No hay capítulos pendientes por descargar") }
                         else { Workers.download(app, nxt, wifi(app)); scope.launch { snack.showSnackbar("Descargando los próximos ${nxt.size} capítulos al teléfono…") } }
                     }, Modifier.size(50.dp)) { Icon(Icons.Default.DownloadForOffline, "Descargar los próximos 5") }
+                    if (fallback == null) { val shareCtx = androidx.compose.ui.platform.LocalContext.current
+                        FilledTonalIconButton(onClick = {
+                            val url = net.base.trimEnd('/') + "/m/$id"
+                            val i = android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, "Mira «${m.title}» en Yomikaze 📖\n$url") }
+                            shareCtx.startActivity(android.content.Intent.createChooser(i, "Compartir con un amigo"))
+                        }, Modifier.size(50.dp)) { Icon(Icons.Default.Share, "Compartir") } }
                     if (fallback == null) FilledTonalIconButton(onClick = {
                         scope.launch {
                             try { if (inLibrary) net.send("DELETE", "/library/$id") else net.send("PUT", "/library/$id"); inLib = !inLibrary } catch (e: ApiError) { snack.showSnackbar(e.message ?: "Error") }
@@ -231,7 +239,7 @@ fun MoreScreen(nav: NavHostController, onLogout: () -> Unit) {
             Column(Modifier.padding(16.dp)) {
                 Text((me.state as? Ui.Ok)?.v?.user?.username ?: "…", style = MaterialTheme.typography.titleLarge)
                 Text(net.base, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                (st.state as? Ui.Ok)?.v?.let { s -> Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Tag("${s.chaptersRead} leídos"); Tag("${s.library} en biblioteca"); if (s.streak > 0) Tag("🔥 ${s.streak} días") } }
+                (st.state as? Ui.Ok)?.v?.let { s -> Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Tag("${s.chaptersRead} leídos"); Tag("${s.library} en biblioteca"); if (s.streak > 0) Tag("🔥 ${s.streak} días"); Tag("Nv. ${s.level}") } }
             }
         }
         val sync = rememberLoader("sync") { net.get<SyncResp>("/app/sync") }
@@ -246,6 +254,7 @@ fun MoreScreen(nav: NavHostController, onLogout: () -> Unit) {
                 TextButton(onClick = { sync.reload() }) { Text("Sincronizar") }
             }
         }
+        MenuRow(Icons.Default.EmojiEvents, "Mis logros y racha") { nav.navigate("achievements") }
         MenuRow(Icons.Default.Notifications, "Novedades") { nav.navigate("updates") }
         MenuRow(Icons.Default.Tune, "Fuentes de manga") { nav.navigate("sources") }
         MenuRow(Icons.Default.Settings, "Ajustes de la app") { nav.navigate("settings") }
@@ -376,5 +385,40 @@ private fun AdminCard() {
         }
         is Ui.Err -> Text(s.msg, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
         else -> LinearProgressIndicator(Modifier.padding(horizontal = 16.dp).fillMaxWidth())
+    }
+}
+
+@Composable
+fun AchievementsScreen(nav: NavHostController) {
+    val net = App.inst.net
+    val r = rememberLoader("stats") { net.get<Stats>("/stats") }
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Row(verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }; Text("Logros y racha", style = MaterialTheme.typography.headlineSmall) }
+        r.Show { s ->
+            LazyVerticalGrid(GridCells.Fixed(2), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item(span = { GridItemSpan(2) }) {
+                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Nivel ${s.level}", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                                Text("🔥 ${s.streak} días", style = MaterialTheme.typography.titleMedium)
+                            }
+                            LinearProgressIndicator(progress = { (s.xp.toFloat() / s.nextXp.coerceAtLeast(1)).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(99.dp)))
+                            Text("${s.xp} / ${s.nextXp} XP · 10 XP por capítulo · mejor racha ${s.bestStreak} días", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                items(s.badges) { b ->
+                    Card(Modifier.fillMaxWidth().alpha(if (b.done) 1f else 0.5f), shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = if (b.done) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)) {
+                        Column(Modifier.padding(14.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(if (b.done) b.icon else "🔒", style = MaterialTheme.typography.displaySmall)
+                            Text(b.name, style = MaterialTheme.typography.titleSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            Text(if (b.done) b.desc else "${b.have} / ${b.target}", style = MaterialTheme.typography.bodySmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
     }
 }

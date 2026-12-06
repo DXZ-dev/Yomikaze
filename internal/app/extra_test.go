@@ -144,3 +144,14 @@ func TestServerCopiesAndAdmin(t *testing.T) {
 		t.Fatal("non-admin queued a server download")
 	}
 }
+
+func TestBadgesAndLevel(t *testing.T) {
+	b := badges(&Stats{ChaptersRead: 60, SeriesRead: 4, BestStreak: 3, Library: 2})
+	done := map[string]bool{}
+	for _, x := range b {
+		done[x.ID] = x.Done
+	}
+	if !done["first"] || !done["ch50"] || !done["s3"] || !done["st3"] || done["st7"] || done["lib10"] {
+		t.Fatalf("logros inesperados: %v", done)
+	}
+}
