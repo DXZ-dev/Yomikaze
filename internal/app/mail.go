@@ -85,7 +85,10 @@ func (a *App) VerifyEmail(token string) error {
 	if err := a.DB.QueryRow(`SELECT user_id,expires_at FROM email_tokens WHERE token_hash=?`, hex.EncodeToString(h[:])).Scan(&uid, &exp); err != nil || exp < time.Now().Unix() {
 		return ErrBadToken
 	}
-	if _, err := a.DB.Exec(`UPDATE users SET role='user', email_verified=1 WHERE id=? AND role='pending'`, uid); err != nil {
+	if _, err := a.DB.Exec(`UPDATE users SET email_verified=1 WHERE id=?`, uid); err != nil {
+		return err
+	}
+	if _, err := a.DB.Exec(`UPDATE users SET role='user' WHERE id=? AND role='pending'`, uid); err != nil {
 		return err
 	}
 	_, _ = a.DB.Exec(`DELETE FROM email_tokens WHERE user_id=?`, uid)
@@ -175,4 +178,41 @@ func (a *App) SendMail(to, subject, body string) error {
 // PurgeUnverified borra las cuentas con correo que nunca lo confirmaron (más de 48 h), para que no ocupen nombres de usuario.
 func (a *App) PurgeUnverified() {
 	_, _ = a.DB.Exec(`DELETE FROM users WHERE role='pending' AND email IS NOT NULL AND email_verified=0 AND created_at < ?`, time.Now().Add(-48*time.Hour).Unix())
+}
+
+// SendAdminVerifications emails a confirmation link to every permanent-admin address (creating a pending account,
+// with a random password, for any address that has none). It returns a note per address.
+func (a *App) SendAdminVerifications(base string) ([]string, error) {
+	var notes []string
+	for _, e := range a.Cfg.AdminEmails {
+		var id int64
+		err := a.DB.QueryRow(`SELECT id FROM users WHERE lower(email)=?`, e).Scan(&id)
+		created := ""
+		if err != nil {
+			local := strings.Split(e, "@")[0]
+			b := make([]byte, 12)
+			_, _ = rand.Read(b)
+			pw := hex.EncodeToString(b)
+			u, err := a.createUser(local, pw, "pending", Prefs{"languages": a.Cfg.DefaultLangs})
+			if err != nil {
+				return notes, fmt.Errorf("crear cuenta para %s: %w", e, err)
+			}
+			if _, err := a.DB.Exec(`UPDATE users SET email=? WHERE id=?`, e, u.ID); err != nil {
+				return notes, err
+			}
+			id, created = u.ID, fmt.Sprintf("cuenta nueva «%s» con contraseña temporal %s", local, pw)
+		} else {
+			_, _ = a.DB.Exec(`UPDATE users SET email_verified=0 WHERE id=?`, id)
+		}
+		tok, err := a.newEmailToken(id)
+		if err != nil {
+			return notes, err
+		}
+		body := "Confirma este correo para activar tu cuenta de administrador de Yomikaze (vale 24 horas):\n\n" + base + "/verify?token=" + tok + "\n"
+		if err := a.SendMail(e, "Confirma tu cuenta de Yomikaze", body); err != nil {
+			return notes, fmt.Errorf("enviar a %s: %w", e, err)
+		}
+		notes = append(notes, "enviado a "+e+" "+created)
+	}
+	return notes, nil
 }

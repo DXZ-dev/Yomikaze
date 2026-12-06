@@ -190,6 +190,9 @@ func (a *App) ListUsers() ([]User, error) {
 		}
 		u.Verified = ver == 1
 		u.Locked = u.Email != "" && a.IsProtectedEmail(u.Email)
+		if u.Locked {
+			u.Email = "" // los correos de los administradores permanentes son internos: no se muestran
+		}
 		out = append(out, u)
 	}
 	return out, rows.Err()

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -60,6 +61,27 @@ func main() {
 		case "healthcheck":
 			if err := healthcheck(cfg.Addr); err != nil {
 				fmt.Fprintln(os.Stderr, "unhealthy:", err)
+				os.Exit(1)
+			}
+			return
+		case "verify-admins":
+			if len(args) != 2 {
+				usage()
+				os.Exit(2)
+			}
+			d, err := db.Open(filepath.Join(cfg.DataDir, "mangaku.db"))
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "error:", err)
+				os.Exit(1)
+			}
+			a := &app.App{Cfg: cfg, DB: d}
+			notes, err := a.SendAdminVerifications(strings.TrimRight(args[1], "/"))
+			for _, n := range notes {
+				fmt.Println(n)
+			}
+			d.Close()
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "error:", err)
 				os.Exit(1)
 			}
 			return
