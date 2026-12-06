@@ -68,7 +68,12 @@ private fun Root(openManga: Long, consumed: () -> Unit) {
         Gate.Checking -> Centered { CircularProgressIndicator() }
         Gate.Server -> ServerScreen { gate = Gate.Checking }
         Gate.Login -> LoginScreen(onChangeServer = { gate = Gate.Server }) { gate = Gate.Ready }
-        Gate.Ready -> { LaunchedEffect(Unit) { App.inst.sendPendingCrash() }; Shell(openManga, consumed, offlineMode, onLogout = { scope.launch { net.logout(); gate = Gate.Login } }, onChangeServer = { scope.launch { net.logout(); gate = Gate.Server } }, onRetry = { offlineMode = false; gate = Gate.Checking }) }
+        Gate.Ready -> {
+            LaunchedEffect(Unit) { App.inst.sendPendingCrash() }
+            val gsp = remember { App.inst.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE) }
+            var showGuide by remember { mutableStateOf(!gsp.getBoolean("guideSeen", false)) }
+            if (showGuide) app.megumikun.ui.GuideDialog { showGuide = false; gsp.edit().putBoolean("guideSeen", true).apply() }
+            Shell(openManga, consumed, offlineMode, onLogout = { scope.launch { net.logout(); gate = Gate.Login } }, onChangeServer = { scope.launch { net.logout(); gate = Gate.Server } }, onRetry = { offlineMode = false; gate = Gate.Checking }) }
     }
 }
 

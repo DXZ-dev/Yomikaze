@@ -340,6 +340,10 @@ fun SettingsScreen(nav: NavHostController, onLogout: () -> Unit, onChangeServer:
         Text("Límite de espacio para descargas automáticas", Modifier.padding(16.dp, 8.dp, 16.dp, 4.dp))
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(1024 to "1 GB", 2048 to "2 GB", 5120 to "5 GB", 0 to "Sin límite").forEach { (mb, l) -> FilterChip(cap == mb, { cap = mb; smart.capMb = mb }, label = { Text(l) }) } }
         Text("Se revisa cada hora con batería y espacio suficientes, y respeta «Solo con Wi‑Fi». ${smart.ids().size} serie(s) activadas a mano.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        SettingTitle("Ayuda")
+        var guide by remember { mutableStateOf(false) }
+        OutlinedButton(onClick = { guide = true }, Modifier.padding(16.dp, 8.dp)) { Text("Ver la guía de uso") }
+        if (guide) GuideDialog { guide = false }
         SettingTitle("Cuenta")
         OutlinedButton(onClick = onLogout, Modifier.padding(16.dp)) { Text("Cerrar sesión") }
         Text("Yomikaze ${Updater.installedName(ctx)} · ${App.inst.net.base}", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
