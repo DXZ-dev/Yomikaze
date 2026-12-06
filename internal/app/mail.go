@@ -125,7 +125,7 @@ func (a *App) SendVerifyMail(to, user, link string) error {
 	text := "Hola " + user + ",\r\n\r\nGracias por registrarte en Yomikaze. Para activar tu cuenta abre este enlace (vale 24 horas):\r\n\r\n" + link +
 		"\r\n\r\nSi tú no creaste esta cuenta, puedes ignorar este mensaje; no se hará nada.\r\n\r\n— Yomikaze\r\n"
 	esc := html.EscapeString
-	page := mailPage("Activa tu cuenta", "Hola <b>"+esc(user)+"</b>, gracias por registrarte. Confirma tu correo para activar tu cuenta.", "Activar mi cuenta", link, "El enlace vale 24 horas. Si no creaste esta cuenta, ignora este mensaje.")
+	page := mailPage("Activa tu cuenta", "Hola <b>"+esc(user)+"</b>, gracias por registrarte. Confirma tu correo para activar tu cuenta.", "Activar mi cuenta", link, "El enlace vale 24 horas. Si no creaste esta cuenta, ignora este mensaje. Si este correo llegó a Spam, márcalo como «No es spam».")
 	b := "yk" + hex.EncodeToString(msgID())
 	body := "--" + b + "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" + text +
 		"\r\n--" + b + "\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" + page + "\r\n--" + b + "--"
@@ -133,6 +133,10 @@ func (a *App) SendVerifyMail(to, user, link string) error {
 }
 
 func (a *App) sendRaw(to, subject, contentType, body string) error {
+	return a.sendRawReply(to, subject, contentType, body, "")
+}
+
+func (a *App) sendRawReply(to, subject, contentType, body, replyTo string) error {
 	c := a.Cfg
 	from := c.SMTPFrom
 	if from == "" {
@@ -182,7 +186,7 @@ func (a *App) sendRaw(to, subject, contentType, body string) error {
 		return err
 	}
 	msg := "From: " + from + "\r\nTo: " + to + "\r\nSubject: " + mime.QEncoding.Encode("utf-8", subject) +
-		"\r\nMessage-ID: <" + hex.EncodeToString(msgID()) + "@" + domainOf(fromAddr) + ">\r\nDate: " + time.Now().Format(time.RFC1123Z) + "\r\nMIME-Version: 1.0\r\nContent-Type: " + contentType + "\r\nContent-Transfer-Encoding: 8bit\r\nReply-To: " + fromAddr + "\r\nAuto-Submitted: auto-generated\r\nX-Auto-Response-Suppress: All\r\n\r\n" + body + "\r\n"
+		"\r\nMessage-ID: <" + hex.EncodeToString(msgID()) + "@" + domainOf(fromAddr) + ">\r\nDate: " + time.Now().Format(time.RFC1123Z) + "\r\nMIME-Version: 1.0\r\nContent-Type: " + contentType + "\r\nContent-Transfer-Encoding: 8bit\r\n" + replyHeaders(fromAddr, replyTo) + "\r\n" + body + "\r\n"
 	if _, err := w.Write([]byte(msg)); err != nil {
 		return err
 	}
@@ -305,4 +309,40 @@ func mailPage(title, intro, button, link, foot string) string {
 		`<tr><td style="padding:28px"><h2 style="margin:0 0 14px;font-size:20px">` + esc(title) + `</h2><p style="margin:0 0 22px;line-height:1.5;font-size:15px">` + intro + `</p>` +
 		`<p style="margin:0 0 24px"><a href="` + esc(link) + `" style="background:#7b5cff;color:#ffffff;text-decoration:none;padding:14px 26px;border-radius:12px;font-weight:bold;font-size:15px;display:inline-block">` + esc(button) + `</a></p>` +
 		`<p style="font-size:12px;color:#6b6880;margin:0 0 6px;line-height:1.5">¿El botón no funciona? Copia este enlace en tu navegador:<br><span style="word-break:break-all">` + esc(link) + `</span></p><p style="font-size:12px;color:#6b6880;margin:12px 0 0">` + esc(foot) + `</p></td></tr></table></td></tr></table></body></html>`
+}
+
+// replyHeaders: los correos automáticos no admiten respuesta; los de soporte responden al usuario.
+func replyHeaders(fromAddr, replyTo string) string {
+	if replyTo != "" {
+		return "Reply-To: " + replyTo + "\r\n"
+	}
+	return "Reply-To: " + fromAddr + "\r\nAuto-Submitted: auto-generated\r\nX-Auto-Response-Suppress: All\r\n"
+}
+
+// SendSupport reenvía una petición de ayuda a los administradores; al responder, el correo va directo al usuario.
+func (a *App) SendSupport(name, email, username, message string) error {
+	to := a.Cfg.AdminEmails
+	if len(to) == 0 {
+		to = []string{a.Cfg.SMTPUser}
+	}
+	who := strings.NewReplacer("\r", " ", "\n", " ").Replace(name)
+	if username != "" {
+		who += " (usuario: " + strings.NewReplacer("\r", " ", "\n", " ").Replace(username) + ")"
+	}
+	body := "Nueva petición de ayuda en Yomikaze\r\n\r\nDe: " + who + "\r\nCorreo: " + email + "\r\n\r\n" + message + "\r\n\r\n— Responde a este correo para contestarle directamente.\r\n"
+	var first error
+	for _, t := range to {
+		if err := a.sendRawReply(t, "Ayuda Yomikaze: "+firstLine(message), "text/plain; charset=utf-8", body, email); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
+func firstLine(s string) string {
+	s = strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(s))
+	if r := []rune(s); len(r) > 50 {
+		return string(r[:50]) + "…"
+	}
+	return s
 }

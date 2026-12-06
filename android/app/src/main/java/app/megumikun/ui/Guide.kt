@@ -5,6 +5,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -42,4 +43,35 @@ fun GuideDialog(onClose: () -> Unit) {
         },
         confirmButton = { Button(onClick = { if (i == STEPS.lastIndex) onClose() else i++ }) { Text(if (i == STEPS.lastIndex) "¡Empezar!" else "Siguiente") } },
         dismissButton = { Row { if (i > 0) TextButton(onClick = { i-- }) { Text("Atrás") }; TextButton(onClick = onClose) { Text("Saltar") } } })
+}
+
+@Composable
+fun SpamNote() {
+    Surface(Modifier.fillMaxWidth(), shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp), color = androidx.compose.ui.graphics.Color(0x33FFB02E)) {
+        Text("📬 ¿No te llega el correo? Búscalo en Spam / Correo no deseado (o Promociones) y márcalo como «No es spam». Puede tardar un par de minutos.", Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** Pide ayuda por correo: llega a los administradores, que responden al correo indicado. */
+@Composable
+fun SupportDialog(username: String, onClose: () -> Unit) {
+    var email by remember { mutableStateOf("") }; var msg by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }; var res by remember { mutableStateOf<String?>(null) }; var ok by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(onDismissRequest = onClose, title = { Text("Ayuda y soporte") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (ok) { Text("¡Listo! Recibimos tu mensaje y te responderemos a ${email.trim()}."); SpamNote() }
+            else {
+                Text("Cuéntanos qué pasa; un administrador te responderá por correo.", style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(email, { email = it }, singleLine = true, label = { Text("Tu correo") }, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Email))
+                OutlinedTextField(msg, { msg = it }, label = { Text("Tu mensaje") }, minLines = 4, maxLines = 6, modifier = Modifier.fillMaxWidth())
+                res?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        } },
+        confirmButton = { if (ok) TextButton(onClick = onClose) { Text("Cerrar") } else TextButton(enabled = !busy && email.contains("@") && msg.trim().length >= 10, onClick = {
+            busy = true; res = null
+            scope.launch { try { app.megumikun.App.inst.net.support(email, msg, username); ok = true } catch (e: app.megumikun.data.ApiError) { res = e.message }; busy = false }
+        }) { Text(if (busy) "Enviando…" else "Enviar") } },
+        dismissButton = { if (!ok) TextButton(onClick = onClose) { Text("Cancelar") } })
 }

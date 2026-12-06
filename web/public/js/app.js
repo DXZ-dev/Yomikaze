@@ -26,6 +26,7 @@ const ROUTES = [
   { re: /^\/settings$/, load: () => import('./views/settings.js'), nav: 'settings' },
   { re: /^\/admin$/, load: () => import('./views/admin.js'), nav: 'settings' },
   { re: /^\/stats$/, load: () => import('./views/stats.js'), nav: 'history' },
+  { re: /^\/support$/, load: () => import('./views/support.js'), nav: '' },
   { re: /^\/notifications$/, load: () => import('./views/notifications.js'), nav: 'notifications' },
 ];
 // Routes that still work when the Yomikaze server cannot be reached.
@@ -136,6 +137,7 @@ function topRight() {
     link('#/notifications', 'bell', 'Notificaciones'),
     u.role === 'admin' && link('#/admin', 'settings', 'Panel de administración'),
     link('#/settings', 'settings', 'Ajustes y cuenta'),
+    h('a', { class: 'dd-item', href: '#/support' }, icon('bell'), h('span', null, 'Ayuda y soporte')),
     h('button', { class: 'dd-item', 'data-close': '1', onClick: () => showGuide() }, icon('bell'), h('span', null, 'Guía de uso')),
     link('#/downloads', 'download', 'Mis descargas'),
     link('#/history', 'clock', 'Historial'),
@@ -197,7 +199,7 @@ let publicPage = false;
 
 function renderPublic() {
   const { path } = parseHash();
-  if (path === '/login' || path === '/register' || path === '/forgot') {
+  if (path === '/login' || path === '/register' || path === '/forgot' || path === '/support') {
     renderAuth(root, path.slice(1), (me) => {
       publicPage = false;
       location.hash = '#/library';

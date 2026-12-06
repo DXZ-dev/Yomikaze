@@ -1,6 +1,10 @@
 import { h, icon, LANGS } from '../ui.js';
 import { post } from '../api.js';
 
+/** Aviso para quien espera un correo: casi siempre cae en Spam la primera vez. */
+const spamNote = () => h('div', { class: 'callout', role: 'note' }, h('b', null, '📬 ¿No te llega el correo?'),
+  ' Búscalo en la carpeta de ', h('b', null, 'Spam / Correo no deseado'), ' o ', h('b', null, 'Promociones'), ' y márcalo como «No es spam». Puede tardar un par de minutos. Remitente: Yomikaze.');
+
 const LOGO = () => h('img', { src: '/icons/yk-icon.svg', alt: '', width: 26, height: 26 });
 export { LOGO };
 
@@ -9,6 +13,7 @@ export function renderAuth(root, mode, onDone, note) {
   const setup = mode === 'setup';
   const register = mode === 'register';
   const forgot = mode === 'forgot';
+  if (mode === 'support') return renderSupport(root);
   if (forgot) return renderForgot(root);
   const newAccount = setup || register;
   const err = h('div', { class: 'error small', role: 'alert' });
@@ -48,7 +53,8 @@ export function renderAuth(root, mode, onDone, note) {
         const result = await post(setup ? '/setup' : register ? '/register' : '/login', { username: user.value, password: pass.value, ...(register ? { language: language.value, email: email.value, website: hp.value, captcha } : {}) });
         if (register) {
           form.replaceWith(h('div', { class: 'stack', role: 'status' },
-            h('p', null, verify ? `Te enviamos un correo a ${email.value}. Abre el enlace para activar tu cuenta y luego inicia sesión. Revisa también la carpeta de spam.` : 'Solicitud enviada. Podrás iniciar sesión cuando un administrador apruebe tu cuenta.'),
+            h('p', null, verify ? `Te enviamos un correo a ${email.value}. Abre el enlace para activar tu cuenta y luego inicia sesión.` : 'Solicitud enviada. Podrás iniciar sesión cuando un administrador apruebe tu cuenta.'),
+            verify && spamNote(),
             verify && h('button', { class: 'btn', type: 'button', onClick: async (ev) => { ev.target.disabled = true; try { await post('/register/resend', { username: user.value, password: pass.value }); ev.target.textContent = 'Correo reenviado'; } catch (ex) { ev.target.textContent = ex.message; } } }, 'Reenviar correo'),
             h('a', { class: 'btn primary', href: '#/login' }, 'Ir al inicio de sesión')));
         } else {
@@ -74,10 +80,12 @@ export function renderAuth(root, mode, onDone, note) {
     note && h('p', { class: 'muted small' }, note),
     !setup && h('h1', { class: 'auth-heading' }, register ? 'Solicitar una cuenta' : 'Iniciar sesión'),
     register && note2,
+    register && spamNote(),
     form,
     !setup && h('div', { class: 'auth-links' },
       h('a', { href: register ? '#/login' : '#/register' }, register ? 'Ya tengo cuenta' : 'Registrarme'),
       !register && h('a', { href: '#/forgot' }, '¿Olvidaste tu contraseña?'),
+      h('a', { href: '#/support' }, 'Necesito ayuda'),
       h('a', { href: '#/' }, 'Volver a la portada')))));
 }
 
@@ -91,7 +99,7 @@ export function offlineGate(root, onRetry) {
 }
 
 /** Pide un desafío al servidor y busca un nonce con 16 bits de ceros en SHA-256(token:nonce). */
-async function solveCaptcha() {
+export async function solveCaptcha() {
   const c = await (await fetch('/api/captcha')).json();
   if (!c.token) throw new Error('captcha');
   await new Promise((r) => setTimeout(r, 2200)); // el servidor exige que el desafío tenga >2 s
@@ -103,6 +111,35 @@ async function solveCaptcha() {
     if (z >= c.bits) return { token: c.token, nonce: String(n) };
   }
   throw new Error('captcha');
+}
+
+/** Formulario de ayuda: llega por correo a los administradores, que responden directamente al usuario. */
+function renderSupport(root) {
+  const err = h('div', { class: 'error small', role: 'alert' });
+  const name = h('input', { type: 'text', name: 'name', maxLength: 60, autocomplete: 'name' });
+  const email = h('input', { type: 'email', name: 'email', required: true, maxLength: 200, autocomplete: 'email' });
+  const msg = h('textarea', { name: 'message', required: true, minLength: 10, maxLength: 3000, rows: 5, placeholder: 'Cuéntanos qué pasó o qué necesitas…' });
+  const hp = h('input', { type: 'text', name: 'website', tabIndex: -1, autocomplete: 'off', 'aria-hidden': 'true', style: 'position:absolute;left:-9999px;width:1px;height:1px;opacity:0' });
+  let captcha = null;
+  const prepare = () => solveCaptcha().then((c) => { captcha = c; }).catch(() => {});
+  let pre = prepare();
+  const btn = h('button', { class: 'btn primary', type: 'submit' }, 'Enviar mensaje');
+  const form = h('form', { class: 'stack', onSubmit: async (e) => {
+    e.preventDefault(); err.textContent = ''; btn.disabled = true;
+    try {
+      await pre; if (!captcha) { await prepare(); if (!captcha) throw new Error('No se pudo completar la verificación de seguridad, recarga e inténtalo de nuevo'); }
+      await post('/support', { name: name.value, email: email.value, message: msg.value, website: hp.value, captcha });
+      form.replaceWith(h('div', { class: 'stack', role: 'status' }, h('p', null, '¡Listo! Recibimos tu mensaje y te responderemos al correo que escribiste.'),
+        h('div', { class: 'callout' }, h('b', null, '📬 Ojo: '), 'la respuesta puede llegar a tu carpeta de Spam / Correo no deseado. Revísala.'),
+        h('a', { class: 'btn primary', href: '#/login' }, 'Volver')));
+    } catch (ex) { err.textContent = ex.message; btn.disabled = false; captcha = null; pre = prepare(); }
+  } }, h('label', { class: 'field' }, h('span', null, 'Tu nombre (opcional)'), name),
+    h('label', { class: 'field' }, h('span', null, 'Tu correo (para responderte)'), email),
+    h('label', { class: 'field' }, h('span', null, '¿En qué podemos ayudarte?'), msg), hp, err, btn);
+  root.replaceChildren(h('div', { class: 'login' }, h('div', { class: 'card' },
+    h('div', { class: 'brand' }, LOGO(), 'Yomikaze'), h('h1', { class: 'auth-heading' }, 'Ayuda y soporte'),
+    h('p', { class: 'muted small' }, 'Escríbenos y un administrador te responderá por correo.'), form,
+    h('div', { class: 'auth-links' }, h('a', { href: '#/login' }, 'Volver'), h('a', { href: '#/' }, 'Volver a la portada')))));
 }
 
 /** Pantalla «¿Olvidaste tu contraseña?»: pide el correo (o usuario) y envía un enlace de un solo uso. */
@@ -120,7 +157,8 @@ function renderForgot(root) {
       await pre; if (!captcha) { await prepare(); if (!captcha) throw new Error('No se pudo completar la verificación de seguridad, recarga e inténtalo de nuevo'); }
       await post('/password/forgot', { identifier: who.value, website: hp.value, captcha });
       form.replaceWith(h('div', { class: 'stack', role: 'status' },
-        h('p', null, 'Si existe una cuenta con ese dato, te enviamos un correo con el enlace para cambiar la contraseña (vale 1 hora). Revisa también el spam.'),
+        h('p', null, 'Si existe una cuenta con ese dato, te enviamos un correo con el enlace para cambiar la contraseña (vale 1 hora).'),
+        spamNote(),
         h('a', { class: 'btn primary', href: '#/login' }, 'Volver al inicio de sesión')));
     } catch (ex) { err.textContent = ex.message; btn.disabled = false; captcha = null; pre = prepare(); }
   } }, h('label', { class: 'field' }, h('span', null, 'Correo electrónico o usuario'), who), hp, err, btn);

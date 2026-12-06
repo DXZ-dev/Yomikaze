@@ -33,6 +33,7 @@ type Server struct {
 	shield      *shield
 	userFail    *limiter
 	regGlobal   *limiter
+	supportLim  *limiter
 	updMu       sync.Mutex
 	extensionMu sync.Mutex
 	listings    listingCache
@@ -49,7 +50,7 @@ func New(a *app.App, web fs.FS, version string) *Server {
 		app: a, log: a.Log, version: version,
 		static:  newStatic(web, version),
 		login:   newLimiter(10, 5*time.Minute),
-		captcha: newCaptcha(), shield: newShield(), userFail: newLimiter(8, 15*time.Minute), regGlobal: newLimiter(30, time.Hour),
+		captcha: newCaptcha(), shield: newShield(), userFail: newLimiter(8, 15*time.Minute), regGlobal: newLimiter(30, time.Hour), supportLim: newLimiter(3, time.Hour),
 	}
 }
 
@@ -83,6 +84,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /reset", s.resetPagePost)
 	mux.HandleFunc("GET /robots.txt", s.robots)
 	mux.HandleFunc("GET /privacy", s.privacy)
+	mux.HandleFunc("POST /api/support", s.support)
 	mux.HandleFunc("GET /m/{id}", s.sharePage)
 	mux.HandleFunc("GET /m/{id}/cover", s.shareCover)
 	mux.HandleFunc("GET /sitemap.xml", s.sitemap)

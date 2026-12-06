@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"net/mail"
 	"strings"
 
 	"mangaku/internal/app"
@@ -98,4 +99,58 @@ func (s *Server) resetPagePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resetPage(w, 200, `<p>✅ <b>Contraseña actualizada.</b> Se cerró tu sesión en todos los dispositivos; entra con la nueva.</p><a class="btn" href="/web#/login">Iniciar sesión</a>`)
+}
+
+// support recibe una petición de ayuda (con o sin sesión) y la envía por correo a los administradores.
+func (s *Server) support(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name     string `json:"name"`
+		Email    string `json:"email"`
+		Username string `json:"username"`
+		Message  string `json:"message"`
+		Website  string `json:"website"`
+		Captcha  struct {
+			Token string `json:"token"`
+			Nonce string `json:"nonce"`
+		} `json:"captcha"`
+	}
+	if !s.readJSON(w, r, &in) {
+		return
+	}
+	if in.Website != "" || !s.captcha.verify(in.Captcha.Token, in.Captcha.Nonce) {
+		s.fail(w, 400, "no se pudo completar la verificación de seguridad; recarga e inténtalo de nuevo")
+		return
+	}
+	in.Email, in.Message, in.Name = strings.TrimSpace(in.Email), strings.TrimSpace(in.Message), strings.TrimSpace(in.Name)
+	if _, err := mail.ParseAddress(in.Email); err != nil || strings.ContainsAny(in.Email, "\r\n<>,") || len(in.Email) > 200 {
+		s.fail(w, 400, "escribe un correo válido para poder responderte")
+		return
+	}
+	if n := len([]rune(in.Message)); n < 10 || n > 3000 {
+		s.fail(w, 400, "cuéntanos tu problema con al menos 10 y como máximo 3000 caracteres")
+		return
+	}
+	if !s.app.MailEnabled() {
+		s.fail(w, 503, "el servidor no tiene el correo configurado; avisa al administrador directamente")
+		return
+	}
+	if !s.supportLim.allow("support:" + clientIP(r)) {
+		s.fail(w, 429, "ya enviaste varias peticiones; espera un rato o revisa tu correo")
+		return
+	}
+	if in.Name == "" {
+		in.Name = "Sin nombre"
+	}
+	if r := []rune(in.Name); len(r) > 60 {
+		in.Name = string(r[:60])
+	}
+	if r := []rune(in.Username); len(r) > 40 {
+		in.Username = string(r[:40])
+	}
+	go func() {
+		if err := s.app.SendSupport(in.Name, in.Email, in.Username, in.Message); err != nil {
+			s.app.Log.Warn("support mail failed", "err", err)
+		}
+	}()
+	s.json(w, 200, map[string]any{"ok": true})
 }

@@ -133,6 +133,14 @@ class Net(private val ctx: Context) {
             put("captcha", buildJsonObject { put("token", cap.first); put("nonce", cap.second) })
         })
     }
+    /** Envía una petición de ayuda por correo a los administradores. */
+    suspend fun support(email: String, message: String, username: String) {
+        val cap = solveCaptcha()
+        call("POST", "/support", buildJsonObject {
+            put("name", username); put("username", username); put("email", email.trim()); put("message", message.trim()); put("website", "")
+            put("captcha", buildJsonObject { put("token", cap.first); put("nonce", cap.second) })
+        })
+    }
     suspend fun resendVerification(user: String, pass: String) { call("POST", "/register/resend", buildJsonObject { put("username", user); put("password", pass) }) }
     suspend fun me(): MeResp? = try { get<MeResp>("/me") } catch (e: ApiError) { if (e.status == 401) null else throw e }
     suspend fun logout() { runCatching { call("POST", "/logout", null) }; cookies.clear(); app.megumikun.ui.ApiCache.clear() }

@@ -353,6 +353,9 @@ fun SettingsScreen(nav: NavHostController, onLogout: () -> Unit, onChangeServer:
         var guide by remember { mutableStateOf(false) }
         OutlinedButton(onClick = { guide = true }, Modifier.padding(16.dp, 8.dp)) { Text("Ver la guía de uso") }
         if (guide) GuideDialog { guide = false }
+        var support by remember { mutableStateOf(false) }
+        OutlinedButton(onClick = { support = true }, Modifier.padding(16.dp, 0.dp, 16.dp, 8.dp)) { Text("Contactar con soporte") }
+        if (support) SupportDialog(App.inst.net.let { (rememberLoader("me") { it.get<MeResp>("/me") }.state as? Ui.Ok)?.v?.user?.username ?: "" }) { support = false }
         SettingTitle("Cuenta")
         OutlinedButton(onClick = onLogout, Modifier.padding(16.dp)) { Text("Cerrar sesión") }
         Text("Yomikaze ${Updater.installedName(ctx)} · ${App.inst.net.base}", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)

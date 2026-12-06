@@ -61,6 +61,8 @@ fun LoginScreen(onChangeServer: () -> Unit, done: () -> Unit) {
     var u by remember { mutableStateOf("") }; var p by remember { mutableStateOf("") }; var p2 by remember { mutableStateOf("") }
     var lang by remember { mutableStateOf("") }; var langOpen by remember { mutableStateOf(false) }
     var showPw by remember { mutableStateOf(false) }
+    var supportOpen by remember { mutableStateOf(false) }
+    if (supportOpen) SupportDialog("") { supportOpen = false }
     var forgotOpen by remember { mutableStateOf(false) }; var forgotWho by remember { mutableStateOf("") }; var forgotMsg by remember { mutableStateOf<String?>(null) }; var forgotBusy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }; var netFail by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }; var sent by remember { mutableStateOf(false) }
@@ -76,14 +78,16 @@ fun LoginScreen(onChangeServer: () -> Unit, done: () -> Unit) {
             OutlinedTextField(forgotWho, { forgotWho = it }, singleLine = true, label = { Text("Correo o usuario") }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
             forgotMsg?.let { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall) }
         } },
-        confirmButton = { TextButton(enabled = !forgotBusy && forgotWho.isNotBlank(), onClick = { forgotBusy = true; scope.launch { forgotMsg = try { net.forgotPassword(forgotWho); "Si existe una cuenta con ese dato, te enviamos un correo (vale 1 hora). Revisa también el spam." } catch (e: ApiError) { e.message }; forgotBusy = false } }) { Text(if (forgotBusy) "Enviando…" else "Enviar enlace") } },
+        confirmButton = { TextButton(enabled = !forgotBusy && forgotWho.isNotBlank(), onClick = { forgotBusy = true; scope.launch { forgotMsg = try { net.forgotPassword(forgotWho); "Si existe una cuenta con ese dato, te enviamos un correo (vale 1 hora). Si no lo ves, busca en Spam / Correo no deseado y márcalo como «No es spam»." } catch (e: ApiError) { e.message }; forgotBusy = false } }) { Text(if (forgotBusy) "Enviando…" else "Enviar enlace") } },
         dismissButton = { TextButton(onClick = { forgotOpen = false }) { Text("Cerrar") } })
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ink, Pink.copy(alpha = .18f), Ink)))) {
         Column(Modifier.align(Alignment.Center).padding(28.dp).fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
             if (sent) {
                 Text("Solicitud enviada", style = MaterialTheme.typography.headlineMedium)
-                Text(if (verify) "Te enviamos un correo a ${email.trim()}. Abre el enlace para activar tu cuenta y luego inicia sesión. Revisa también el spam." else "Podrás iniciar sesión cuando un administrador apruebe tu cuenta.", Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (verify) "Te enviamos un correo a ${email.trim()}. Abre el enlace para activar tu cuenta y luego inicia sesión." else "Podrás iniciar sesión cuando un administrador apruebe tu cuenta.", Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (verify) SpamNote()
                 if (verify) {
+                    Spacer(Modifier.height(10.dp))
                     OutlinedButton(onClick = { scope.launch { resent = try { net.resendVerification(u.trim(), p); "Correo reenviado" } catch (e: ApiError) { e.message } } }, Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(16.dp)) { Text(resent ?: "Reenviar correo") }
                     Spacer(Modifier.height(10.dp))
                 }
@@ -112,6 +116,7 @@ fun LoginScreen(onChangeServer: () -> Unit, done: () -> Unit) {
                     DropdownMenu(langOpen, { langOpen = false }) { langs.forEach { (c, n) -> DropdownMenuItem(text = { Text(n) }, onClick = { lang = c; langOpen = false }) } }
                 }
             }
+            if (register && verify) { Spacer(Modifier.height(10.dp)); SpamNote() }
             err?.let { Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             Spacer(Modifier.height(14.dp))
             Button(onClick = {
@@ -126,6 +131,7 @@ fun LoginScreen(onChangeServer: () -> Unit, done: () -> Unit) {
                 Text(if (busy) "Enviando…" else if (register) "Enviar solicitud" else "Entrar")
             }
             if (!register) TextButton(onClick = { forgotOpen = true; forgotMsg = null }) { Text("¿Olvidaste tu contraseña?") }
+            TextButton(onClick = { supportOpen = true }) { Text("Necesito ayuda") }
             TextButton(onClick = { register = !register; err = null }) { Text(if (register) "Ya tengo cuenta" else "Registrarme") }
             // solo si el servidor no responde: evita quedarse atrapado con una dirección equivocada
             if (netFail) TextButton(onClick = onChangeServer) { Text("No hay conexión · revisar dirección del servidor") }

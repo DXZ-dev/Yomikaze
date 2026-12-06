@@ -499,3 +499,6 @@ details.acc > .acc-body { padding: 0 16px 16px; display: flex; flex-direction: c
 .badge{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;padding:12px 8px;border-radius:16px;border:1px solid var(--border,#ffffff1f);opacity:.55;filter:grayscale(.8)}
 .badge.on{opacity:1;filter:none;background:linear-gradient(160deg,#7c5cff22,#ff5c9d1a);border-color:#7c5cff66}
 .badge .bi{font-size:2rem;line-height:1.2}
+
+.callout{padding:10px 12px;border-radius:12px;background:#ffb02e1f;border:1px solid #ffb02e66;font-size:.85rem;line-height:1.45}
+.field textarea{width:100%;box-sizing:border-box;resize:vertical;font:inherit}
