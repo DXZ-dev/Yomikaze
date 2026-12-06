@@ -21,7 +21,12 @@ export async function view(box) {
   const secs = [];
   const section = (id, title, ...kids) => {
     secs.push([id, title]);
-    return h('section', { class: 'card stack', id: 'set-' + id }, h('h2', { style: { margin: 0 } }, title), ...kids);
+    // cada bloque es plegable; se recuerda cuáles dejaste abiertos (por defecto solo «Cuenta»)
+    const saved = JSON.parse(localStorage.getItem('ykSetOpen') || '{"cuenta":true}');
+    const d = h('details', { class: 'card acc', id: 'set-' + id }, h('summary', null, title), h('div', { class: 'acc-body' }, ...kids));
+    if (saved[id]) d.open = true;
+    d.addEventListener('toggle', () => { const o = JSON.parse(localStorage.getItem('ykSetOpen') || '{"cuenta":true}'); o[id] = d.open; localStorage.setItem('ykSetOpen', JSON.stringify(o)); });
+    return d;
   };
   const nav = h('div', { class: 'pills setnav' });
   box.append(h('h1', null, 'Ajustes'), nav, wrap);
@@ -161,7 +166,10 @@ export async function view(box) {
     loadAdmin(adminBox);
   }
   wrap.append(h('p', { class: 'muted small' }, 'Yomikaze ' + (state.version || '')));
-  nav.replaceChildren(...secs.map(([id, t]) => h('button', { class: 'chip', onClick: () => document.getElementById('set-' + id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, t)));
+  nav.replaceChildren(...secs.map(([id, t]) => h('button', { class: 'chip', onClick: () => { const d = document.getElementById('set-' + id); if (d) { d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); } } }, t)),
+    h('span', { class: 'acc-tools' },
+      h('button', { class: 'chip', onClick: () => wrap.querySelectorAll('details.acc').forEach((d) => { d.open = true; }) }, 'Abrir todo'),
+      h('button', { class: 'chip', onClick: () => wrap.querySelectorAll('details.acc').forEach((d) => { d.open = false; }) }, 'Cerrar todo')));
 }
 
 async function changePassword() {

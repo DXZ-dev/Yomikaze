@@ -128,7 +128,7 @@ a.web{color:#7d7a92;font-size:.8rem}a.cont{display:block;margin:0 0 18px;border:
 <div class="feat"><span>Lector vertical y paginado</span><span>Descargas al teléfono</span><span>Avisos de capítulos nuevos</span><span>Servidor primero</span></div>
 %s%s
 <a class="cont" href="/web">Continuar en el navegador</a>
-<ol><li>Pulsa el botón y abre el archivo descargado.</li><li>Si Android lo pide, permite «instalar apps de este origen».</li><li>Abre Yomikaze e inicia sesión con tu usuario.</li></ol>
+<ol><li>Pulsa el botón y abre el archivo descargado.</li><li>Si Android lo pide, permite «instalar apps de este origen».</li><li>Si Play Protect avisa «Se recomienda analizar la app», pulsa <b>Instalar sin analizar</b> (o «Analizar app» una vez: Google la revisa y no vuelve a avisar).</li><li>Abre Yomikaze e inicia sesión con tu usuario.</li></ol>
 <a class="web" href="/web">Usar la versión web</a>
 <script>/* si un CDN guardó esta página, el enlace y la versión se refrescan solos desde la API (que no se cachea) */
 fetch('/api/app/version',{cache:'no-store'}).then(r=>r.json()).then(v=>{if(!v.available)return;const a=document.querySelector('a.dl');if(a)a.href=v.url;const m=document.querySelector('.muted');if(m)m.innerHTML='Versión '+v.versionName+' · '+(v.size/1048576).toFixed(1)+' MB<br><span class="sha">SHA-256 '+v.sha256.slice(0,16)+'…</span>'}).catch(()=>{});</script>
@@ -175,4 +175,16 @@ func (s *Server) sitemap(w http.ResponseWriter, r *http.Request) {
 	b := s.publicBase(r)
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 	fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>%s/</loc><priority>1.0</priority></url><url><loc>%s/get</loc><priority>0.8</priority></url><url><loc>%s/web</loc><priority>0.6</priority></url></urlset>`, b, b, b)
+}
+
+// GET /privacy — política de privacidad (requisito de Google Play).
+func (s *Server) privacy(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	fmt.Fprint(w, `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Política de privacidad · Yomikaze</title><style>body{max-width:720px;margin:auto;padding:24px;background:#0b0b12;color:#e9e7f2;font:16px/1.6 system-ui,sans-serif}a{color:#b69cff}h1,h2{letter-spacing:-.3px}</style></head><body><h1>Política de privacidad de Yomikaze</h1>
+<p>Yomikaze es un cliente para servidores de manga autoalojados. Esta política describe qué datos trata la aplicación.</p>
+<h2>Datos que se tratan</h2><ul><li><b>Cuenta:</b> nombre de usuario, contraseña (guardada cifrada con bcrypt) y, si el servidor lo activa, tu correo electrónico para verificar la cuenta.</li><li><b>Uso:</b> tu biblioteca, progreso de lectura y preferencias, para sincronizarlos entre dispositivos.</li><li><b>Informes de errores:</b> si la app se cierra de forma inesperada, envía al servidor el detalle técnico, la versión y el modelo del teléfono.</li></ul>
+<h2>Dónde se guardan</h2><p>Todo se guarda únicamente en el servidor al que te conectas, administrado por quien lo opera. La app no incluye publicidad, ni analíticas, ni comparte datos con terceros. Las conexiones usan HTTPS cuando el servidor lo ofrece.</p>
+<h2>Descargas y permisos</h2><p>Los capítulos descargados se guardan en el almacenamiento privado de la app. Pide permiso de notificaciones para avisarte de capítulos nuevos y de instalación de paquetes solo para actualizarse.</p>
+<h2>Tus derechos</h2><p>Puedes pedir al administrador de tu servidor que borre tu cuenta y tus datos. Al cerrar sesión o cambiar de servidor, la app borra su caché local.</p>
+<h2>Contacto</h2><p>Para consultas escribe al administrador del servidor desde el que usas Yomikaze.</p></body></html>`)
 }

@@ -13,3 +13,4 @@
 *.keystore
 *.apk
 smtp.env
+/playstore/*.aab

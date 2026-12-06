@@ -11,8 +11,8 @@ android {
         applicationId = "app.megumikun"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "1.11.0"
+        versionCode = 17
+        versionName = "1.11.1"
     }
     signingConfigs {
         create("release") {
@@ -29,6 +29,13 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release")
         }
+    }
+    flavorDimensions += "dist"
+    productFlavors {
+        // «full»: el APK que se reparte desde tu servidor (con actualizador integrado).
+        create("full") { dimension = "dist" }
+        // «play»: para Google Play: otro identificador, sin instalador propio ni permiso de instalar paquetes.
+        create("play") { dimension = "dist"; applicationId = "app.yomikaze" }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }

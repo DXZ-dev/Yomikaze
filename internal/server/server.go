@@ -72,6 +72,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/captcha", open(s.captchaIssue))
 	mux.HandleFunc("GET /verify", s.verifyPage)
 	mux.HandleFunc("GET /robots.txt", s.robots)
+	mux.HandleFunc("GET /privacy", s.privacy)
 	mux.HandleFunc("GET /sitemap.xml", s.sitemap)
 	mux.HandleFunc("POST /api/logout", open(s.logout))
 

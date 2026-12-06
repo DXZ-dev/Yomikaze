@@ -19,7 +19,7 @@ object Updater {
     fun installedName(ctx: Context): String = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: ""
 
     /** Devuelve la versión nueva si el servidor publica una mayor que la instalada. */
-    suspend fun check(net: Net, ctx: Context): Release? = try {
+    suspend fun check(net: Net, ctx: Context): Release? = if (app.megumikun.Dist.PLAY) null else try {
         net.get<Release>("/app/version").takeIf { it.available && it.versionCode > installedCode(ctx) }
     } catch (e: Exception) { null }
 
@@ -35,7 +35,7 @@ object Updater {
                 val sum = md.digest().joinToString("") { "%02x".format(it) }
                 if (r.sha256.isNotEmpty() && !sum.equals(r.sha256, true)) { f.delete(); return@withContext "La descarga está corrupta (SHA-256 no coincide)" }
             }
-            val uri = FileProvider.getUriForFile(ctx, "app.megumikun.files", f)
+            val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
             withContext(Dispatchers.Main) { ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)) }
             null
         } catch (e: Exception) { e.message ?: "Error de descarga" }

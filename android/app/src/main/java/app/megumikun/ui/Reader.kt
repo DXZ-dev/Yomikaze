@@ -68,6 +68,15 @@ fun ReaderScreen(nav: NavHostController, chapterId: Long) {
 
     val info = rememberLoader("rd$chapterId") { loadInfo(chapterId, offline) }
     var ui by remember { mutableStateOf(true) }
+    var bright by remember { mutableFloatStateOf(sp.getFloat("brightness", 0f)) }
+    var brightShown by remember { mutableStateOf(false) }
+    var tick by remember { mutableIntStateOf(0) }       // se incrementa al usar los controles: reinicia la cuenta atrás
+    var menuOpen by remember { mutableStateOf(false) }
+    BrightnessEffect(bright)
+    // los controles se esconden solos a los 3 s para no estorbar la lectura
+    LaunchedEffect(ui, tick, menuOpen) { if (ui && !menuOpen) { delay(3000); ui = false } }
+    LaunchedEffect(brightShown, bright) { if (brightShown) { delay(900); brightShown = false } }
+    fun setBright(v: Float) { bright = v.coerceIn(0.05f, 1f); sp.edit().putFloat("brightness", bright).apply() }
     val view = androidx.compose.ui.platform.LocalView.current
     DisposableEffect(ui) {
         val w = (ctx as Activity).window
@@ -77,6 +86,7 @@ fun ReaderScreen(nav: NavHostController, chapterId: Long) {
         onDispose { c.show(WindowInsetsCompat.Type.systemBars()); view.keepScreenOn = false }
     }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
+        // gesto de brillo: desliza arriba/abajo por el borde izquierdo
         info.Show { ci ->
             if (ci.error != null || ci.count == 0) { Centered { Text(ci.error ?: "Este capítulo no tiene páginas", color = Color.White); Spacer(Modifier.height(12.dp)); FilledTonalButton(onClick = { nav.popBackStack() }) { Text("Volver") } }; return@Show }
             // ajustes recordados por manga (modo, dirección y zoom del modo vertical); si no hay, valen los generales
@@ -141,7 +151,7 @@ fun ReaderScreen(nav: NavHostController, chapterId: Long) {
                         }) { PageImage(model(segs[si], pi), ContentScale.Fit, Modifier.fillMaxSize()) }
                     }
                 }
-                SliderBar(ui, curPage, cur.n, rtl) { pending = segStart(curSeg) + it }
+                SliderBar(ui, curPage, cur.n, rtl) { pending = segStart(curSeg) + it; tick++ }
                 LaunchedEffect(pending) { pending?.let { ps.scrollToPage(it); pending = null } }
             } else {
                 // posición en la lista: cada capítulo (salvo el primero) lleva una cabecera antes de sus páginas
@@ -175,8 +185,12 @@ fun ReaderScreen(nav: NavHostController, chapterId: Long) {
                         item(key = "end") { if (hasMore) Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { CircularProgressIndicator(color = Violet) } else EndCard(segs.last().ci, nav) }
                     }
                 }
-                SliderBar(ui, curPage, cur.n, false) { pending = listStart(curSeg) + it }
+                SliderBar(ui, curPage, cur.n, false) { pending = listStart(curSeg) + it; tick++ }
                 LaunchedEffect(pending) { pending?.let { ls.scrollToItem(it); pending = null } }
+            }
+            // línea fina de avance, siempre visible mientras lees (la barra completa sale al tocar el centro)
+            if (!ui) Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
+                LinearProgressIndicator(progress = { (curPage + 1f) / cur.n.coerceAtLeast(1) }, Modifier.fillMaxWidth().height(2.dp), color = Violet.copy(alpha = .85f), trackColor = Color.Transparent)
             }
             // barra superior
             AnimatedUi(ui, Alignment.TopCenter) {
@@ -185,6 +199,16 @@ fun ReaderScreen(nav: NavHostController, chapterId: Long) {
                     Column(Modifier.weight(1f)) {
                         Text(cur.ci.manga.title, color = Color.White, maxLines = 1, style = MaterialTheme.typography.titleMedium, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         Text("Capítulo ${fmtNum(cur.ci.chapter.number)}" + if (cur.files.isNotEmpty()) " · sin conexión" else "", color = Color(0xFFCCCCCC), style = MaterialTheme.typography.bodySmall)
+                    }
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.BrightnessMedium, "Brillo", tint = Color.White) }
+                        DropdownMenu(menuOpen, { menuOpen = false }) {
+                            Column(Modifier.width(240.dp).padding(horizontal = 16.dp)) {
+                                Text("Brillo", style = MaterialTheme.typography.labelLarge)
+                                Slider(value = if (bright <= 0f) 0.5f else bright, onValueChange = { setBright(it) }, valueRange = 0.05f..1f)
+                                TextButton(onClick = { bright = 0f; sp.edit().putFloat("brightness", 0f).apply() }) { Text("Automático") }
+                            }
+                        }
                     }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.Tune, "Ajustes de lectura", tint = Color.White) }
@@ -199,6 +223,16 @@ fun ReaderScreen(nav: NavHostController, chapterId: Long) {
                 }
             }
         }
+        // franja del borde izquierdo: arrastrar arriba/abajo cambia el brillo (los toques normales pasan a la página)
+        Box(Modifier.align(Alignment.CenterStart).fillMaxHeight(0.7f).width(26.dp).pointerInput(Unit) {
+            detectVerticalDragGestures { change, dy ->
+                change.consume(); brightShown = true
+                setBright((if (bright <= 0f) 0.5f else bright) - dy / size.height * 1.2f)
+            }
+        })
+        if (brightShown) Surface(Modifier.align(Alignment.Center), shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), color = Color(0xCC000000)) {
+            Text("☀ ${(if (bright <= 0f) 50 else (bright * 100).toInt())}%", Modifier.padding(horizontal = 18.dp, vertical = 10.dp), color = Color.White, style = MaterialTheme.typography.titleMedium)
+        }
     }
 }
 private var pending by mutableStateOf<Int?>(null)
@@ -210,17 +244,9 @@ private fun AnimatedUi(visible: Boolean, align: Alignment, content: @Composable 
 
 @Composable
 private fun SliderBar(visible: Boolean, page: Int, n: Int, rtl: Boolean, jump: (Int) -> Unit) = AnimatedUi(visible, Alignment.BottomCenter) {
-    val sp = LocalContext.current.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
-    var bright by remember { mutableFloatStateOf(sp.getFloat("brightness", 0f)) }
-    BrightnessEffect(bright)
     Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000)))).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
         Text("${page + 1} / $n", color = Color.White, modifier = Modifier.align(Alignment.CenterHorizontally), style = MaterialTheme.typography.labelLarge)
         if (n > 1) Slider(value = page.toFloat(), onValueChange = { jump(it.toInt()) }, valueRange = 0f..(n - 1).toFloat(), modifier = Modifier.then(if (rtl) Modifier.graphicsLayerFlip() else Modifier))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.BrightnessMedium, "Brillo", tint = Color.White, modifier = Modifier.size(20.dp))
-            Slider(value = if (bright <= 0f) 0.5f else bright, onValueChange = { bright = it; sp.edit().putFloat("brightness", it).apply() }, valueRange = 0.05f..1f, modifier = Modifier.weight(1f).padding(start = 8.dp))
-            TextButton(onClick = { bright = 0f; sp.edit().putFloat("brightness", 0f).apply() }) { Text("Auto", color = Color.White) }
-        }
     }
 }
 private fun Modifier.graphicsLayerFlip() = this.then(Modifier.graphicsLayer { scaleX = -1f })
