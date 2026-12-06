@@ -1,3 +1,4 @@
+import { showGuide, maybeShowGuide } from './guide.js';
 import { renderLanding } from './views/landing.js';
 import { state, emit, onState, applyTheme } from './state.js';
 import { get, post } from './api.js';
@@ -135,6 +136,7 @@ function topRight() {
     link('#/notifications', 'bell', 'Notificaciones'),
     u.role === 'admin' && link('#/admin', 'settings', 'Panel de administración'),
     link('#/settings', 'settings', 'Ajustes y cuenta'),
+    h('button', { class: 'dd-item', 'data-close': '1', onClick: () => showGuide() }, icon('bell'), h('span', null, 'Guía de uso')),
     link('#/downloads', 'download', 'Mis descargas'),
     link('#/history', 'clock', 'Historial'),
     link('#/stats', 'chart', 'Mis estadísticas'),
@@ -175,6 +177,7 @@ function startApp(me, offline = false) {
     flushProgress().catch(() => {});
   }
   renderShell();
+  if (!offline) maybeShowGuide();
   if (!offline) {
     startBadgePolling();
     if (!suggestInstall(me.user.id)) maybeAskPermissions();
