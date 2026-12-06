@@ -148,7 +148,7 @@ func (s *Server) requestAccount(w http.ResponseWriter, r *http.Request) {
 	s.json(w, 201, map[string]bool{"pending": true})
 }
 
-func (s *Server) approveAccount(w http.ResponseWriter, r *http.Request, _ *app.User) {
+func (s *Server) approveAccount(w http.ResponseWriter, r *http.Request, adm *app.User) {
 	id, ok := s.pathID(w, r, "id")
 	if !ok {
 		return
@@ -161,10 +161,11 @@ func (s *Server) approveAccount(w http.ResponseWriter, r *http.Request, _ *app.U
 		}
 		return
 	}
+	s.app.LogAdmin(adm.Username, "aprobó la cuenta de", s.app.UsernameByID(id))
 	s.json(w, 200, map[string]bool{"ok": true})
 }
 
-func (s *Server) verifyUserManually(w http.ResponseWriter, r *http.Request, _ *app.User) {
+func (s *Server) verifyUserManually(w http.ResponseWriter, r *http.Request, adm *app.User) {
 	id, ok := s.pathID(w, r, "id")
 	if !ok {
 		return
@@ -177,6 +178,7 @@ func (s *Server) verifyUserManually(w http.ResponseWriter, r *http.Request, _ *a
 		}
 		return
 	}
+	s.app.LogAdmin(adm.Username, "verificó el correo de", s.app.UsernameByID(id))
 	s.json(w, 200, map[string]bool{"ok": true})
 }
 
@@ -224,7 +226,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) meBody(u *app.User) map[string]any {
-	return map[string]any{"user": u, "prefs": s.app.GetPrefs(u.ID), "version": s.version}
+	return map[string]any{"user": u, "prefs": s.app.GetPrefs(u.ID), "version": s.version, "emailRequired": s.app.MailEnabled() && !u.Verified}
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request, u *app.User) {
@@ -294,6 +296,7 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request, u *app.User)
 		s.fail(w, code, err.Error())
 		return
 	}
+	s.app.LogAdmin(u.Username, "creó el usuario", nu.Username+" ("+nu.Role+")")
 	s.json(w, 201, nu)
 }
 
@@ -306,10 +309,12 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request, u *app.User)
 		s.fail(w, 400, "no puedes eliminar tu propio usuario")
 		return
 	}
+	name := s.app.UsernameByID(id)
 	if err := s.app.DeleteUser(id); err != nil {
 		s.fail(w, 400, err.Error())
 		return
 	}
+	s.app.LogAdmin(u.Username, "eliminó al usuario", name)
 	s.json(w, 200, map[string]any{"ok": true})
 }
 
@@ -318,7 +323,7 @@ func (s *Server) adminInfo(w http.ResponseWriter, r *http.Request, u *app.User) 
 	for _, src := range s.app.Sources.List() {
 		i := src.Info()
 		h := s.app.Health(i.ID)
-		srcs = append(srcs, map[string]any{"id": i.ID, "name": i.Name, "kind": i.Kind, "adult": i.Adult, "status": h.Status, "ms": h.Ms})
+		srcs = append(srcs, map[string]any{"id": i.ID, "name": i.Name, "kind": i.Kind, "adult": i.Adult, "status": h.Status, "ms": h.Ms, "fails": h.Fails})
 	}
 	crashes, lastBackup, lastBackupAt := 0, "", int64(0)
 	if ents, err := os.ReadDir(filepath.Join(s.app.Cfg.DataDir, "crashes")); err == nil {
@@ -451,6 +456,7 @@ func (s *Server) setUserRole(w http.ResponseWriter, r *http.Request, u *app.User
 		s.fail(w, 400, err.Error())
 		return
 	}
+	s.app.LogAdmin(u.Username, "cambió el rol a "+in.Role+" de", s.app.UsernameByID(id))
 	s.json(w, 200, map[string]any{"ok": true})
 }
 
@@ -458,4 +464,72 @@ func (s *Server) setUserRole(w http.ResponseWriter, r *http.Request, u *app.User
 func (s *Server) clearCrashes(w http.ResponseWriter, r *http.Request, u *app.User) {
 	_ = os.RemoveAll(filepath.Join(s.app.Cfg.DataDir, "crashes"))
 	s.json(w, 200, map[string]any{"ok": true})
+}
+
+// POST /api/me/email — añade o cambia el correo de la cuenta; se activa al abrir el enlace enviado a la dirección nueva.
+func (s *Server) changeEmail(w http.ResponseWriter, r *http.Request, u *app.User) {
+	if !s.app.MailEnabled() {
+		s.fail(w, 400, "el servidor no tiene correo configurado")
+		return
+	}
+	if !s.login.allow("email:" + clientIP(r)) {
+		s.fail(w, 429, "demasiados intentos, espera unos minutos")
+		return
+	}
+	var body struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	if !s.readJSON(w, r, &body) {
+		return
+	}
+	if _, err := s.app.Authenticate(u.Username, body.Password); err != nil {
+		s.fail(w, 403, "la contraseña no es correcta")
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(body.Email))
+	if disposableEmail(email) {
+		s.fail(w, 400, "usa un correo real (los correos temporales no se admiten)")
+		return
+	}
+	tok, err := s.app.StartEmailChange(u.ID, email)
+	if err != nil {
+		s.fail(w, 400, err.Error())
+		return
+	}
+	if u.Verified && u.Email != "" && !strings.EqualFold(u.Email, email) { // aviso al correo anterior, por seguridad
+		go func(old, user, nw string) {
+			_ = s.app.SendMail(old, "Solicitud de cambio de correo en Yomikaze",
+				"Hola "+user+",\r\n\r\nSe pidió cambiar el correo de tu cuenta a "+nw+". El cambio solo se aplica si se abre el enlace enviado a esa dirección.\r\n\r\nSi no fuiste tú, cambia tu contraseña desde Ajustes.\r\n\r\n— Yomikaze\r\n")
+		}(u.Email, u.Username, email)
+	}
+	if err := s.sendVerification(r, email, u.Username, tok); err != nil {
+		s.log.Warn("verification mail failed", "err", err)
+		s.fail(w, 502, "no se pudo enviar el correo; inténtalo de nuevo en unos minutos")
+		return
+	}
+	s.json(w, 200, map[string]any{"ok": true, "sentTo": email})
+}
+
+// POST /api/me/email/resend — reenvía el enlace al correo aún sin verificar.
+func (s *Server) resendMyEmail(w http.ResponseWriter, r *http.Request, u *app.User) {
+	if !s.app.MailEnabled() {
+		s.fail(w, 400, "el servidor no tiene correo configurado")
+		return
+	}
+	if !s.login.allow("email:" + clientIP(r)) {
+		s.fail(w, 429, "demasiados intentos, espera unos minutos")
+		return
+	}
+	email, tok, err := s.app.ResendEmail(u.ID)
+	if err != nil {
+		s.fail(w, 400, "primero escribe tu correo")
+		return
+	}
+	if err := s.sendVerification(r, email, u.Username, tok); err != nil {
+		s.log.Warn("verification mail failed", "err", err)
+		s.fail(w, 502, "no se pudo enviar el correo")
+		return
+	}
+	s.json(w, 200, map[string]any{"ok": true, "sentTo": email})
 }

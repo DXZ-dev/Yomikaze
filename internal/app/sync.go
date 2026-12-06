@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"mangaku/internal/source"
 	"slices"
 	"strconv"
 	"strings"
@@ -70,6 +71,11 @@ func (a *App) SyncChapters(ctx context.Context, mangaID int64, langs []string, f
 		return false, err
 	}
 	a.clearDown(m.Source)
+	if src.Info().Kind != "local" {
+		chs = slices.DeleteFunc(chs, func(c source.Chapter) bool {
+			return isPlaceholder(c.Number, c.Scanlator)
+		})
+	}
 
 	// Remember what we already knew, to notice brand-new chapters afterwards.
 	var known map[string]bool

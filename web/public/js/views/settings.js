@@ -1,7 +1,7 @@
 import { extensionPanel } from './extensions.js';
 import { state, readerPrefs, saveReaderPrefs, applyTheme } from '../state.js';
 import { get, put, post, del } from '../api.js';
-import { h, icon, toast, confirmDialog, modal, LANGS, fmtBytes, spinner } from '../ui.js';
+import { h, icon, toast, confirmDialog, modal, LANGS, flag, fmtBytes, spinner } from '../ui.js';
 import { savePrefs } from '../prefs.js';
 import { deviceUsage, listDevice, removeChapter } from '../offline.js';
 import { browserNotifyEnabled, setBrowserNotify } from '../notify.js';
@@ -40,6 +40,10 @@ export async function view(box) {
       h('div', { class: 'row' },
         !offline && h('button', { class: 'btn', onClick: changePassword }, icon('lock'), 'Cambiar contraseña'),
         h('button', { class: 'btn danger', onClick: logout }, 'Cerrar sesión'))),
+    !offline && h('div', { class: 'row between wrap' },
+      h('div', null, h('b', null, 'Correo: '), state.user.email || 'sin correo', ' ',
+        state.user.email && h('span', { class: 'badge ' + (state.user.verified ? 'ok' : 'adult') }, state.user.verified ? 'verificado' : 'sin verificar')),
+      h('button', { class: 'btn', onClick: changeEmail }, state.user.email ? 'Cambiar correo' : 'Añadir correo')),
     h('p', { class: 'muted small', style: { margin: 0 } }, 'Tu progreso, biblioteca, estados de lectura y avisos pertenecen a tu cuenta: los conservas en cualquier dispositivo.')));
 
   // ----- appearance -----
@@ -90,7 +94,7 @@ export async function view(box) {
           drawLangs();
           try { await savePrefs({ languages: [...langs] }); } catch (e) { toast(e.message, 'error'); }
         },
-      }, name)));
+      }, flag(code), ' ', name)));
     drawLangs();
     const adult = toggle(state.prefs.adultEnabled, async (on, el) => {
       if (on && !await confirmDialog('Confirmo que tengo 18 años o más y quiero ver contenido para adultos.', { ok: 'Soy mayor de edad', title: 'Contenido +18' })) { el.checked = false; return; }
@@ -170,6 +174,19 @@ export async function view(box) {
     h('span', { class: 'acc-tools' },
       h('button', { class: 'chip', onClick: () => wrap.querySelectorAll('details.acc').forEach((d) => { d.open = true; }) }, 'Abrir todo'),
       h('button', { class: 'chip', onClick: () => wrap.querySelectorAll('details.acc').forEach((d) => { d.open = false; }) }, 'Cerrar todo')));
+}
+
+async function changeEmail() {
+  const em = h('input', { type: 'email', autocomplete: 'email', maxLength: 200, placeholder: 'nuevo@correo.com' });
+  const pw = h('input', { type: 'password', autocomplete: 'current-password' });
+  const r = await modal({
+    title: 'Cambiar correo',
+    body: h('div', { class: 'stack' }, h('p', { class: 'muted small' }, 'Te enviaremos un enlace al correo nuevo; el cambio se aplica al abrirlo.'),
+      h('label', { class: 'field' }, h('span', null, 'Correo nuevo'), em), h('label', { class: 'field' }, h('span', null, 'Contraseña actual'), pw)),
+    actions: [{ label: 'Cancelar', value: false, class: 'ghost' }, { label: 'Enviar enlace', value: true, class: 'primary' }],
+  });
+  if (!r) return;
+  try { const res = await post('/me/email', { email: em.value, password: pw.value }); toast('Enlace enviado a ' + (res.sentTo || em.value) + '. Ábrelo para confirmar.', 'ok'); } catch (e) { toast(e.message, 'error'); }
 }
 
 async function changePassword() {

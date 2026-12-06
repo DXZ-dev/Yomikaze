@@ -43,7 +43,7 @@ func (s *Server) exploreAll(w http.ResponseWriter, r *http.Request, u *app.User)
 		if i.Adult && !p.Adult() || zone == "normal" && i.Adult || zone == "adult" && !i.Adult {
 			continue
 		}
-		if !source.LangMatches(i.Lang, want) || kind == "latest" && !i.Latest {
+		if s.app.IsDown(i.ID) || !source.LangMatchesInfo(i, want) || kind == "latest" && !i.Latest {
 			continue
 		}
 		cands = append(cands, src)

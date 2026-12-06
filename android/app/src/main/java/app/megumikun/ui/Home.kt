@@ -57,6 +57,15 @@ fun HomeScreen(nav: NavHostController) {
     val lib = rememberCachedLoader("home-lib", kotlinx.serialization.builtins.ListSerializer(Manga.serializer())) { net.get<ListResp>("/library").items }
     val srv = rememberCachedLoader("home-srv", kotlinx.serialization.builtins.ListSerializer(DownloadedManga.serializer())) { net.get<DownloadsResp>("/downloads").items }
     val cnt = rememberLoader("home-cnt") { net.get<CountResp>("/notifications/count").counts.new }
+    // racha de días y nivel: extras que nunca estorban si el servidor no responde
+    val visit = rememberLoader("home-visit") { net.visit() to (runCatching { net.me()?.user?.username }.getOrNull() ?: "") }
+    val xp = rememberLoader("home-xp") { net.xp() }
+    val hctx = androidx.compose.ui.platform.LocalContext.current
+    val visitNow = (visit.state as? Ui.Ok)?.v?.first
+    val visitName = (visit.state as? Ui.Ok)?.v?.second ?: ""
+    LaunchedEffect(visitNow?.new, visitNow?.streak) {
+        if (visitNow != null && visitNow.new) android.widget.Toast.makeText(hctx, streakMessage(visitNow, visitName), android.widget.Toast.LENGTH_LONG).show()
+    }
     val pool = rememberCachedLoader("home-pool", kotlinx.serialization.builtins.ListSerializer(Manga.serializer())) {
         if (Pool.items.isNotEmpty() && System.currentTimeMillis() - Pool.at < 15 * 60_000) Pool.items
         else coroutineScope {
@@ -83,6 +92,8 @@ fun HomeScreen(nav: NavHostController) {
                     Text("Yomikaze", style = MaterialTheme.typography.headlineMedium)
                     Text(if (topGenres.isEmpty()) "¿Qué leemos hoy?" else "Hecho a tu gusto: " + topGenres.take(3).joinToString(" · ") { title(it) }, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                visitNow?.let { StreakChip(it) }
+                (xp.state as? Ui.Ok)?.v?.let { Spacer(Modifier.width(6.dp)); XpChip(it) }
                 val n = (cnt.state as? Ui.Ok)?.v ?: 0
                 IconButton(onClick = { nav.navigate("updates") }) { BadgedBox(badge = { if (n > 0) Badge { Text("$n") } }) { Icon(Icons.Default.Notifications, "Novedades") } }
             }

@@ -149,8 +149,34 @@ export async function view(box, [idStr]) {
           manga.description && descBlock(manga.description))));
   }
 
+  // Minimal, safe markdown (bold, italic, links, bullets): built with DOM nodes, never innerHTML.
+  function inlineMd(line) {
+    const out = []; const re = /\*\*(.+?)\*\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(?<![*\w])\*([^*\n]+)\*(?!\w)/g;
+    let last = 0, m;
+    while ((m = re.exec(line))) {
+      if (m.index > last) out.push(line.slice(last, m.index));
+      if (m[1] != null) out.push(h('strong', null, m[1]));
+      else if (m[2] != null) out.push(h('a', { href: m[3], target: '_blank', rel: 'noopener noreferrer' }, m[2]));
+      else out.push(h('em', null, m[4]));
+      last = re.lastIndex;
+    }
+    if (last < line.length) out.push(line.slice(last));
+    return out;
+  }
+  function renderMd(text) {
+    const nodes = []; let list = null;
+    for (const raw of String(text).replace(/\r/g, '').split('\n')) {
+      const line = raw.trim();
+      const li = /^[-*•]\s+(.*)$/.exec(line);
+      if (li) { if (!list) { list = h('ul'); nodes.push(list); } list.append(h('li', null, ...inlineMd(li[1]))); continue; }
+      list = null;
+      if (line) nodes.push(h('p', null, ...inlineMd(line)));
+    }
+    return nodes;
+  }
+
   function descBlock(text) {
-    const d = h('div', { class: 'desc' }, text);
+    const d = h('div', { class: 'desc' }, ...renderMd(text));
     const long = text.length > 280;
     const btn = h('button', { class: 'btn ghost sm', onClick: () => { d.classList.toggle('open'); btn.textContent = d.classList.contains('open') ? 'Ver menos' : 'Ver más'; } }, 'Ver más');
     return h('div', null, d, long && btn);

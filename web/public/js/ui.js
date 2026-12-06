@@ -162,10 +162,42 @@ export function debounce(fn, ms) {
 }
 
 export const LANGS = [
-  ['en', 'English'], ['es', 'Español (España)'], ['es-la', 'Español (Latam)'], ['pt-br', 'Português (BR)'], ['pt', 'Português'],
-  ['fr', 'Français'], ['de', 'Deutsch'], ['it', 'Italiano'], ['ru', 'Русский'], ['id', 'Indonesia'],
-  ['ja', '日本語'], ['ko', '한국어'], ['zh', '中文 (简)'], ['zh-hk', '中文 (繁)'], ['tr', 'Türkçe'], ['pl', 'Polski'], ['ar', 'العربية'],
+  ['es', 'Español (España)'], ['es-la', 'Español (Latam)'], ['en', 'English'], ['pt-br', 'Português (BR)'], ['pt', 'Português'],
+  ['fr', 'Français'], ['it', 'Italiano'], ['ja', '日本語'],
 ];
+
+// Banderas como SVG embebidos: los emoji de bandera no se ven en Windows.
+const FLAG_SVG = {
+  es: '<rect width="30" height="20" fill="#c60b1e"/><rect y="5" width="30" height="10" fill="#ffc400"/>',
+  'es-la': '<rect width="10" height="20" fill="#006847"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#ce1126"/><circle cx="15" cy="10" r="2.6" fill="#8a6d1d"/>',
+  en: '<rect width="30" height="20" fill="#012169"/><path d="M0 0L30 20M30 0L0 20" stroke="#fff" stroke-width="4"/><path d="M0 0L30 20M30 0L0 20" stroke="#c8102e" stroke-width="1.6"/><path d="M15 0V20M0 10H30" stroke="#fff" stroke-width="6"/><path d="M15 0V20M0 10H30" stroke="#c8102e" stroke-width="3.4"/>',
+  'pt-br': '<rect width="30" height="20" fill="#009b3a"/><path d="M15 2L28 10 15 18 2 10z" fill="#fedf00"/><circle cx="15" cy="10" r="4.4" fill="#002776"/>',
+  pt: '<rect width="30" height="20" fill="#ff0000"/><rect width="12" height="20" fill="#006600"/><circle cx="12" cy="10" r="3.6" fill="#ffcc00"/>',
+  fr: '<rect width="10" height="20" fill="#0055a4"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#ef4135"/>',
+  it: '<rect width="10" height="20" fill="#009246"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#ce2b37"/>',
+  ja: '<rect width="30" height="20" fill="#fff"/><circle cx="15" cy="10" r="6" fill="#bc002d"/>',
+};
+export function flag(code) {
+  const body = FLAG_SVG[code];
+  if (!body) return h('span', { class: 'flag flag-all', 'aria-hidden': 'true' }, '🌐');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 20">${body}</svg>`;
+  return h('img', { class: 'flag', src: 'data:image/svg+xml,' + encodeURIComponent(svg), width: 22, height: 15, alt: '', 'aria-hidden': 'true' });
+}
+
+// Selector de idioma con banderas (un <select> nativo no puede mostrar imágenes).
+export function langPicker(onPick) {
+  const box = h('div', { class: 'lang-picker', role: 'radiogroup', 'aria-label': 'Idioma de lectura' });
+  box.value = '';
+  LANGS.forEach(([code, name]) => {
+    const b = h('button', { type: 'button', class: 'lang-opt', role: 'radio', 'aria-checked': 'false', onClick: () => {
+      box.value = code;
+      box.querySelectorAll('.lang-opt').forEach((x) => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); });
+      if (onPick) onPick(code);
+    } }, flag(code), h('span', null, name));
+    box.append(b);
+  });
+  return box;
+}
 
 export function timeAgo(ts) {
   if (!ts) return '';

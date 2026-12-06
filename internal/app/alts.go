@@ -6,6 +6,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -96,6 +97,44 @@ func (a *App) Alternatives(ctx context.Context, mangaID int64, langs []string, c
 	}
 	a.altMu.Unlock()
 	return out, nil
+}
+
+// VerifyReaderAlternatives checks the first image before offering a substitute.
+func (a *App) VerifyReaderAlternatives(ctx context.Context, userID int64, alts []Alt, allowAdult bool) []Alt {
+	out := append([]Alt{}, alts...)
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	var probes sync.WaitGroup
+	checked := 0
+	for i, alt := range out {
+		if !alt.HasChapter {
+			continue
+		}
+		out[i].HasChapter = false
+		if checked >= 8 {
+			continue
+		}
+		checked++
+		probes.Go(func() {
+			c, err := a.GetChapter(userID, alt.ChapterID)
+			if err != nil || c.IsPlaceholder() {
+				return
+			}
+			m, err := a.GetManga(userID, c.MangaID, nil)
+			if err != nil || (m.Adult && !allowAdult) {
+				return
+			}
+			count, err := a.PageCount(ctx, c, m)
+			if err != nil || count == 0 {
+				return
+			}
+			if _, err := a.PageFile(ctx, c, m, 0); err == nil {
+				out[i].HasChapter = true
+			}
+		})
+	}
+	probes.Wait()
+	return out
 }
 
 // normTitle lowercases and keeps only letters and digits.

@@ -34,7 +34,7 @@ func (a *App) fillContinuity(userID int64, zone string, items []*Manga, langs []
 	lc, largs := langClause("c.lang", langs)
 	rows, err := a.DB.Query(`SELECT c.manga_id,c.id,c.number,c.title,COALESCE(p.page,0),COALESCE(p.read,0),COALESCE(p.updated_at,0)
 FROM chapters c LEFT JOIN progress p ON p.chapter_id=c.id AND p.user_id=?
-WHERE c.manga_id IN (SELECT manga_id FROM library WHERE user_id=? AND zone=?) AND `+lc+` ORDER BY c.manga_id, c.number ASC, c.id ASC`,
+WHERE c.manga_id IN (SELECT manga_id FROM library WHERE user_id=? AND zone=?) AND `+lc+` AND `+visibleChapterSQL+` ORDER BY c.manga_id, c.number ASC, c.id ASC`,
 		append([]any{userID, userID, zone}, largs...)...)
 	type chap struct {
 		id      int64

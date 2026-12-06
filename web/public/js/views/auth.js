@@ -1,4 +1,4 @@
-import { h, icon, LANGS } from '../ui.js';
+import { h, icon, langPicker } from '../ui.js';
 import { post } from '../api.js';
 
 /** Aviso para quien espera un correo: casi siempre cae en Spam la primera vez. */
@@ -27,9 +27,13 @@ export function renderAuth(root, mode, onDone, note) {
     } }, '👁');
     return h('div', { class: 'pw' }, input, b);
   };
-  const language = register && h('select', { name: 'language', required: true },
-    h('option', { value: '', selected: true, disabled: true }, 'Selecciona tu idioma'),
-    LANGS.map(([code, name]) => h('option', { value: code }, name)));
+  const language = register && langPicker();
+  if (register) { // preselecciona según el idioma del navegador/sistema (se puede cambiar)
+    const nav = (navigator.languages && navigator.languages[0] || navigator.language || 'es').toLowerCase();
+    const guess = nav.startsWith('pt-br') ? 'pt-br' : ['es', 'pt', 'fr', 'it', 'ja', 'en'].find((c) => nav.startsWith(c)) || 'es';
+    const idx = ['es', 'es-la', 'en', 'pt-br', 'pt', 'fr', 'it', 'ja'].indexOf(guess);
+    queueMicrotask(() => language.children[idx] && language.children[idx].click());
+  }
   const email = register && h('input', { type: 'email', name: 'email', autocomplete: 'email', maxLength: 200 });
   const emailField = register && h('label', { class: 'field', hidden: true }, h('span', null, 'Correo electrónico (te enviaremos un enlace para activar la cuenta)'), email);
   let verify = false;
@@ -46,6 +50,7 @@ export function renderAuth(root, mode, onDone, note) {
     onSubmit: async (e) => {
       e.preventDefault();
       err.textContent = '';
+      if (register && !language.value) { err.textContent = 'Selecciona tu idioma de lectura'; return; }
       if (newAccount && pass.value !== pass2.value) { err.textContent = 'Las contraseñas no coinciden'; return; }
       btn.disabled = true;
       try {
@@ -71,7 +76,7 @@ export function renderAuth(root, mode, onDone, note) {
   h('label', { class: 'field' }, h('span', null, 'Contraseña'), withEye(pass)),
   newAccount && h('label', { class: 'field' }, h('span', null, 'Repite la contraseña'), withEye(pass2)),
   register && emailField,
-  register && h('label', { class: 'field' }, h('span', null, 'Idioma de lectura'), language),
+  register && h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Idioma de lectura (solo verás mangas en este idioma)'), language),
   register && hp,
   err, btn);
   root.replaceChildren(h('div', { class: 'login' }, h('div', { class: 'card' },

@@ -15,7 +15,7 @@ export async function view(box) {
       return h('div', { class: 'rank' }, h('span', { class: 'nm' }, g.name), h('span', { class: 'rbar' }, h('i', { style: { width: (g.n / m) * 100 + '%' } })), h('b', null, g.n));
     }) : h('p', { class: 'muted small' }, 'Aún no hay datos: lee algunos capítulos.'));
   const pct = Math.min(100, Math.round((s.xp / s.nextXp) * 100));
-  const level = h('section', { class: 'card stack lvl' }, h('div', { class: 'row' }, h('b', { style: { fontSize: '1.4rem' } }, 'Nivel ' + s.level), h('span', { class: 'muted small' }, s.xp + ' / ' + s.nextXp + ' XP · 10 XP por capítulo')),
+  const level = h('section', { class: 'card stack lvl' }, h('div', { class: 'row' }, h('b', { style: { fontSize: '1.4rem' } }, `${s.icon || ''} Nivel ${s.level} · ${s.title || ''}`), h('span', { class: 'muted small' }, s.xp + ' / ' + s.nextXp + ' XP · 10 XP por capítulo')),
     h('div', { class: 'xpbar' }, h('i', { style: { width: pct + '%' } })));
   const badges = h('section', { class: 'card stack' }, h('h2', { style: { margin: 0 } }, 'Logros · ' + s.badges.filter((b) => b.done).length + '/' + s.badges.length),
     h('div', { class: 'badges' }, s.badges.map((b) => h('div', { class: 'badge' + (b.done ? ' on' : ''), title: b.desc },

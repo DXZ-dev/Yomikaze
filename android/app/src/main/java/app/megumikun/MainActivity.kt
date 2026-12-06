@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); openManga = intent.getLongExtra("manga", 0L) }
 }
 
-private enum class Gate { Checking, Server, Login, Ready }
+private enum class Gate { Checking, Server, Login, Email, Ready }
 private data class Tab(val route: String, val label: String, val icon: ImageVector, val iconOn: ImageVector)
 private val tabs = listOf(
     Tab("home", "Inicio", Icons.Outlined.Home, Icons.Filled.Home),
@@ -54,10 +54,12 @@ private fun Root(openManga: Long, consumed: () -> Unit) {
     val net = App.inst.net
     var gate by remember { mutableStateOf(Gate.Checking) }
     var offlineMode by remember { mutableStateOf(false) }
+    var emailUser by remember { mutableStateOf("") }
+    var emailCur by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     LaunchedEffect(gate) {
         if (gate == Gate.Checking) {
-            gate = if (net.base.isEmpty()) Gate.Server else try { if (net.me() != null) Gate.Ready else Gate.Login }
+            gate = if (net.base.isEmpty()) Gate.Server else try { val me = net.me(); if (me == null) Gate.Login else if (me.emailRequired) { emailUser = me.user?.username ?: ""; emailCur = me.user?.email ?: ""; Gate.Email } else Gate.Ready }
             catch (e: ApiError) { offlineMode = true; Gate.Ready } // servidor inalcanzable: se entra para leer lo descargado en el teléfono
         }
     }
@@ -67,7 +69,8 @@ private fun Root(openManga: Long, consumed: () -> Unit) {
     when (gate) {
         Gate.Checking -> Centered { CircularProgressIndicator() }
         Gate.Server -> ServerScreen { gate = Gate.Checking }
-        Gate.Login -> LoginScreen(onChangeServer = { gate = Gate.Server }) { gate = Gate.Ready }
+        Gate.Login -> LoginScreen(onChangeServer = { gate = Gate.Server }) { gate = Gate.Checking }
+        Gate.Email -> EmailGateScreen(emailUser, emailCur, onRecheck = { gate = Gate.Checking }, onLogout = { scope.launch { net.logout(); gate = Gate.Login } })
         Gate.Ready -> {
             LaunchedEffect(Unit) { App.inst.sendPendingCrash() }
             val gsp = remember { App.inst.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE) }

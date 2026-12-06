@@ -4,6 +4,8 @@ import { state } from '../state.js';
 import { savePrefs } from '../prefs.js';
 
 const SK = 'mangaku.source';
+const FK = 'mangaku.explore.filters';
+const FLT0 = { status: '', genre: '', xgenre: '', zone: 'normal', lib: '', src: '', text: '', sort: '' };
 
 export async function view(box, [srcParam]) {
   let sources;
@@ -19,7 +21,9 @@ export async function view(box, [srcParam]) {
   let loading = false;
   let token = 0;
   let items = [];
-  const flt = { status: '', genre: '', zone: '' };
+  const flt = { ...FLT0 };
+  try { Object.assign(flt, JSON.parse(localStorage.getItem(FK) || '{}')); } catch { /* defaults */ }
+  const saveFlt = () => localStorage.setItem(FK, JSON.stringify(flt));
 
   const grid = h('div', { class: 'grid' });
   const status = h('div');
@@ -104,30 +108,50 @@ export async function view(box, [srcParam]) {
   };
   const filterBar = h('div', { class: 'filters' });
   const sel = (label, key, opts) => h('label', null, label,
-    h('select', { onChange: (e) => { flt[key] = e.target.value; drawGrid(); } },
+    h('select', { onChange: (e) => { flt[key] = e.target.value; saveFlt(); if (key === 'zone') reset(); else drawGrid(); } },
       opts.map(([v, l]) => h('option', { value: v, selected: flt[key] === v }, l))));
+  const textIn = h('input', { type: 'search', class: 'flt-text', placeholder: 'Filtrar resultados…', value: flt.text, onInput: (e) => { flt.text = e.target.value; saveFlt(); drawGrid(true); } });
+  const count = h('span', { class: 'muted small flt-count' });
+  const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const isActive = () => flt.status || flt.genre || flt.xgenre || flt.lib || flt.src || flt.text || flt.sort || flt.zone !== FLT0.zone;
   function drawFilters() {
-    const genres = new Map();
-    items.forEach((m) => (m.genres || []).forEach((g) => genres.set(g, (genres.get(g) || 0) + 1)));
+    const genres = new Map(); const srcs = new Map();
+    items.forEach((m) => { (m.genres || []).forEach((g) => genres.set(g, (genres.get(g) || 0) + 1)); if (m.sourceName) srcs.set(m.sourceName, (srcs.get(m.sourceName) || 0) + 1); });
     if (flt.genre && !genres.has(flt.genre)) flt.genre = '';
-    const gOpts = [['', 'Todos'], ...[...genres].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 80).map(([g, n]) => [g, `${g} (${n})`])];
-    const active = flt.status || flt.genre || flt.zone;
+    if (flt.xgenre && !genres.has(flt.xgenre)) flt.xgenre = '';
+    if (flt.src && !srcs.has(flt.src)) flt.src = '';
+    const ranked = [...genres].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 80).map(([g, n]) => [g, `${g} (${n})`]);
+    const sOpts = [['', 'Todas'], ...[...srcs].sort((a, b) => b[1] - a[1]).map(([n, c]) => [n, `${n} (${c})`])];
     filterBar.replaceChildren(
       icon('filter'),
       sel('Estado', 'status', [['', 'Todos'], ...STATUS]),
-      sel('Género', 'genre', gOpts),
-      ...(src.id === 'all' && state.prefs.adultEnabled ? [sel('Zona', 'zone', [['', 'Normal y +18'], ['normal', 'Solo normal'], ['adult', 'Solo +18']])] : []),
-      active && h('button', { class: 'btn sm ghost', onClick: () => { flt.status = flt.genre = flt.zone = ''; reset(); } }, 'Limpiar'));
+      sel('Género', 'genre', [['', 'Todos'], ...ranked]),
+      sel('Sin género', 'xgenre', [['', 'Ninguno'], ...ranked]),
+      ...(src.id === 'all' ? [sel('Zona', 'zone', [['normal', 'Solo normal'], ['', 'Normal y +18'], ['adult', 'Solo +18']])] : []),
+      ...(src.id === 'all' && srcs.size > 1 ? [sel('Fuente', 'src', sOpts)] : []),
+      sel('Biblioteca', 'lib', [['', 'Todas'], ['in', 'En mi biblioteca'], ['out', 'Fuera de mi biblioteca'], ['dl', 'Descargadas']]),
+      sel('Orden', 'sort', [['', 'Predeterminado'], ['az', 'Título A → Z'], ['za', 'Título Z → A'], ['adult', '+18 al final']]),
+      h('label', null, 'Buscar', textIn),
+      count,
+      isActive() && h('button', { class: 'btn sm ghost', onClick: () => { const z = flt.zone; Object.assign(flt, FLT0); textIn.value = ''; saveFlt(); if (z !== FLT0.zone) reset(); else drawGrid(); } }, 'Limpiar'));
   }
-  function drawGrid() {
-    const shown = items.filter((m) =>
-      (!flt.status || statusKey(m.status) === flt.status) && (!flt.genre || (m.genres || []).includes(flt.genre)));
-    grid.replaceChildren(...shown.map((m) => {
-      const c = mangaCard(m);
-      if (src.id === 'all' && m.sourceName) c.append(h('span', { class: 'badge dim src-tag' }, m.sourceName));
-      return c;
-    }));
-    drawFilters();
+  function visible() {
+    const t = norm(flt.text);
+    const out = items.filter((m) =>
+      (!flt.status || statusKey(m.status) === flt.status)
+      && (!flt.genre || (m.genres || []).includes(flt.genre))
+      && (!flt.xgenre || !(m.genres || []).includes(flt.xgenre))
+      && (!flt.src || m.sourceName === flt.src)
+      && (!flt.lib || (flt.lib === 'in' ? m.inLibrary : flt.lib === 'out' ? !m.inLibrary : m.downloaded > 0))
+      && (!t || norm(m.title).includes(t) || norm(m.author).includes(t)));
+    if (flt.sort === 'az' || flt.sort === 'za') out.sort((a, b) => a.title.localeCompare(b.title, 'es', { sensitivity: 'base' }) * (flt.sort === 'za' ? -1 : 1));
+    else if (flt.sort === 'adult') out.sort((a, b) => (a.adult ? 1 : 0) - (b.adult ? 1 : 0));
+    return out;
+  }
+  function drawGrid(keepBar) {
+    const shown = visible();
+    grid.replaceChildren(...shown.map((m) => mangaCard(m)));
+    if (keepBar) { count.textContent = `${shown.length} de ${items.length}`; } else { drawFilters(); count.textContent = `${shown.length} de ${items.length}`; }
     status.replaceChildren(...(!shown.length && !loading ? [emptyState('🔍', items.length ? 'Nada coincide con los filtros' : 'Sin resultados',
       items.length ? 'Quita algún filtro o pulsa «Cargar más».' : 'Prueba con otra búsqueda, otro idioma u otra fuente.')] : []));
   }
@@ -135,7 +159,7 @@ export async function view(box, [srcParam]) {
   function pick(s) {
     src = s; localStorage.setItem(SK, s.id); history.replaceState(null, '', '#/explore/' + s.id);
     if (mode === 'latest' && !s.latest) mode = 'popular';
-    flt.zone = '';
+    flt.zone = FLT0.zone; saveFlt();
     hideSuggestions(); input.placeholder = s.id === 'all' ? 'Buscar manga o manhwa por título…' : 'Buscar en ' + s.name + '…'; drawPills(); drawModes(); reset();
   }
 

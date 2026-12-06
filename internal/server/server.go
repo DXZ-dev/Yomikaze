@@ -93,6 +93,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/me", user(s.me))
 	mux.HandleFunc("PUT /api/prefs", user(s.putPrefs))
 	mux.HandleFunc("PUT /api/me/password", user(s.changePassword))
+	mux.HandleFunc("POST /api/me/visit", user(s.visit))
+	mux.HandleFunc("GET /api/me/xp", user(s.myXP))
+	mux.HandleFunc("POST /api/me/email", user(s.changeEmail))
+	mux.HandleFunc("POST /api/me/email/resend", user(s.resendMyEmail))
 
 	mux.HandleFunc("GET /api/stats", user(s.stats))
 	mux.HandleFunc("GET /api/collections", user(s.collections))
@@ -155,6 +159,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/users/{id}/verify", admin(s.verifyUserManually))
 	mux.HandleFunc("DELETE /api/users/{id}", admin(s.deleteUser))
 	mux.HandleFunc("GET /api/admin/info", admin(s.adminInfo))
+	mux.HandleFunc("GET /api/admin/stats", admin(s.adminStats))
+	mux.HandleFunc("GET /api/admin/log", admin(s.adminLog))
+	mux.HandleFunc("POST /api/users/{id}/logout", admin(s.userLogout))
+	mux.HandleFunc("POST /api/admin/sources/{id}/retry", admin(s.sourceRetry))
 	mux.HandleFunc("GET /api/admin/crashes", admin(s.adminCrashes))
 	mux.HandleFunc("DELETE /api/admin/crashes", admin(s.clearCrashes))
 	mux.HandleFunc("POST /api/users/{id}/role", admin(s.setUserRole))
@@ -296,8 +304,21 @@ func (s *Server) authed(h userHandler) http.HandlerFunc {
 			s.fail(w, http.StatusUnauthorized, "sesión caducada")
 			return
 		}
+		// Con correo configurado, las cuentas sin correo verificado solo pueden gestionar su correo.
+		if s.app.MailEnabled() && !u.Verified && !emailGateAllowed(r) {
+			s.json(w, http.StatusForbidden, map[string]any{"error": "verifica tu correo para continuar", "code": "email_required"})
+			return
+		}
 		h(w, r, u)
 	}
+}
+
+func emailGateAllowed(r *http.Request) bool {
+	switch r.URL.Path {
+	case "/api/me", "/api/me/email", "/api/me/email/resend", "/api/logout":
+		return true
+	}
+	return false
 }
 
 // ---------- helpers ----------

@@ -27,9 +27,13 @@ import kotlinx.serialization.Serializable
 @Serializable data class DownloadsResp(val items: List<DownloadedManga> = emptyList(), val bytes: Long = 0)
 @Serializable data class MiniManga(val id: Long = 0, val title: String = "", val cover: String = "", val adult: Boolean = false, val source: String = "", val sourceName: String = "")
 @Serializable data class ChapterInfo(val chapter: Chapter, val manga: MiniManga = MiniManga(), val prev: Long = 0, val next: Long = 0, val count: Int = 0, val error: String? = null, val detail: String? = null, val fallback: Boolean = false)
-@Serializable data class User(val id: Long = 0, val username: String = "", val role: String = "user")
+@Serializable data class User(val id: Long = 0, val username: String = "", val role: String = "user", val email: String = "", val verified: Boolean = false)
 @Serializable data class Prefs(val adultEnabled: Boolean = false)
-@Serializable data class MeResp(val user: User? = null, val version: String = "")
+@Serializable data class MeResp(val user: User? = null, val version: String = "", val emailRequired: Boolean = false)
+/** Racha de días seguidos que la persona ha entrado. */
+@Serializable data class VisitResp(val streak: Int = 0, val best: Int = 0, val last: String = "", val new: Boolean = false)
+/** Nivel y XP (hasta el nivel 1000): 10 XP por capítulo leído y 100 por serie completa. */
+@Serializable data class XpResp(val level: Int = 1, val max: Boolean = false, val xp: Int = 0, val need: Int = 80, val total: Int = 0, val pct: Int = 0, val title: String = "Novato", val icon: String = "🌱", val nextTitle: String = "", val nextTitleAt: Int = 0, val chapters: Int = 0, val series: Int = 0, val chapterXp: Int = 0, val seriesXp: Int = 0)
 @Serializable data class Notif(
     val id: Long, val mangaId: Long = 0, val chapterId: Long = 0, val title: String = "", val cover: String = "", val sourceName: String = "",
     val adult: Boolean = false, val count: Int = 1, val firstNumber: Double = 0.0, val lastNumber: Double = 0.0, val state: String = "new",

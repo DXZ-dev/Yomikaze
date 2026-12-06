@@ -62,7 +62,7 @@ func mangaSelect(userID int64, langs []string) (string, []any) {
 	q := `SELECT m.id,m.source,m.ref,m.title,m.cover_ref,m.description,m.author,m.artist,m.status,m.genres,m.adult,
   m.details_at,m.chapters_at,m.synced_langs,
   COALESCE(l.zone,''),
-  (SELECT COUNT(*) FROM chapters c WHERE c.manga_id=m.id AND ` + lc + `
+  (SELECT COUNT(*) FROM chapters c WHERE c.manga_id=m.id AND ` + lc + ` AND ` + visibleChapterSQL + `
      AND NOT EXISTS(SELECT 1 FROM progress p WHERE p.user_id=? AND p.chapter_id=c.id AND p.read=1)),
   (SELECT COUNT(*) FROM downloads d JOIN chapters c ON c.id=d.chapter_id WHERE c.manga_id=m.id AND d.status='done')
 FROM manga m LEFT JOIN library l ON l.manga_id=m.id AND l.user_id=? `
@@ -225,6 +225,19 @@ func (a *App) ListLibrary(userID int64, zone string, langs []string) ([]*Manga, 
 
 // ---------- chapters ----------
 
+// These numbers are the synthetic responses sent by this provider. Preserve
+// stored rows and files, but exclude the placeholders from chapter listings.
+const templePlaceholderMin = 9998000
+const visibleChapterSQL = `NOT (c.number >= 9998000 AND lower(trim(c.scanlator)) = 'temple scan')`
+
+func isPlaceholder(number float64, scanlator string) bool {
+	return number >= templePlaceholderMin && strings.EqualFold(strings.TrimSpace(scanlator), "Temple Scan")
+}
+
+func (c Chapter) IsPlaceholder() bool {
+	return isPlaceholder(c.Number, c.Scanlator)
+}
+
 func (a *App) ListChapters(userID, mangaID int64, langs []string) ([]Chapter, error) {
 	lc, largs := langClause("c.lang", langs)
 	q := `SELECT c.id,c.manga_id,c.ref,c.title,c.number,c.volume,c.lang,c.scanlator,c.published_at,c.page_count,
@@ -232,7 +245,7 @@ func (a *App) ListChapters(userID, mangaID int64, langs []string) ([]Chapter, er
 FROM chapters c
 LEFT JOIN progress p ON p.chapter_id=c.id AND p.user_id=?
 LEFT JOIN downloads d ON d.chapter_id=c.id
-WHERE c.manga_id=? AND ` + lc + ` ORDER BY c.number DESC, c.published_at DESC, c.id DESC`
+WHERE c.manga_id=? AND ` + lc + ` AND ` + visibleChapterSQL + ` ORDER BY c.number DESC, c.published_at DESC, c.id DESC`
 	rows, err := a.DB.Query(q, append([]any{userID, mangaID}, largs...)...)
 	if err != nil {
 		return nil, err
@@ -272,8 +285,8 @@ WHERE c.id=?`, userID, id)
 
 // Neighbors returns the previous/next chapter ids (reading order) for a chapter.
 func (a *App) Neighbors(c *Chapter, langs []string) (prev, next int64) {
-	lc, largs := langClause("lang", langs)
-	rows, err := a.DB.Query(`SELECT id FROM chapters WHERE manga_id=? AND `+lc+` ORDER BY number ASC, published_at ASC, id ASC`,
+	lc, largs := langClause("c.lang", langs)
+	rows, err := a.DB.Query(`SELECT c.id FROM chapters c WHERE c.manga_id=? AND `+lc+` AND `+visibleChapterSQL+` ORDER BY c.number ASC, c.published_at ASC, c.id ASC`,
 		append([]any{c.MangaID}, largs...)...)
 	if err != nil {
 		return

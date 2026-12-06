@@ -147,6 +147,27 @@ CREATE TABLE password_tokens(
   expires_at INTEGER NOT NULL
 );
 `,
+	// 7: change of e-mail address (the link confirms the new address).
+	`
+ALTER TABLE email_tokens ADD COLUMN new_email TEXT;
+`,
+	// 8: registro de acciones del panel de administración.
+	`
+CREATE TABLE admin_log(
+  id INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL,
+  admin TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX admin_log_at ON admin_log(at DESC);
+`,
+	// 9: racha de días que cada usuario ha entrado.
+	`
+ALTER TABLE users ADD COLUMN visit_streak INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN visit_best INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN visit_last TEXT NOT NULL DEFAULT '';
+`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it.

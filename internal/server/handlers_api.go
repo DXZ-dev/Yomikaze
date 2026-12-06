@@ -78,7 +78,7 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request, u *app.User) {
 	}
 	out := []srcOut{}
 	for _, src := range s.app.Sources.List() {
-		if i := src.Info(); (!i.Adult || p.Adult()) && (r.URL.Query().Get("catalog") == "all" || source.LangMatches(i.Lang, p.ContentLang())) {
+		if i := src.Info(); (!i.Adult || p.Adult()) && (r.URL.Query().Get("catalog") == "all" || !s.app.IsDown(i.ID)) && (r.URL.Query().Get("catalog") == "all" || source.LangMatchesInfo(i, p.ContentLang())) {
 			h := s.app.Health(i.ID)
 			out = append(out, srcOut{Info: i, Health: h.Status, Ms: h.Ms})
 		}
@@ -96,6 +96,10 @@ func (s *Server) explore(w http.ResponseWriter, r *http.Request, u *app.User) {
 	info := src.Info()
 	if info.Adult && !p.Adult() {
 		s.fail(w, http.StatusForbidden, errAdultOff.Error())
+		return
+	}
+	if s.app.IsDown(info.ID) {
+		s.fail(w, http.StatusServiceUnavailable, "esta fuente está caída; se está reintentando la conexión y volverá a aparecer sola")
 		return
 	}
 	page := atoiDef(r.URL.Query().Get("page"), 1)
@@ -361,6 +365,13 @@ func (s *Server) chapterInfo(w http.ResponseWriter, r *http.Request, u *app.User
 			"source": m.Source, "sourceName": m.SourceName},
 		"prev": prev, "next": next, "count": 0,
 	}
+	if c.IsPlaceholder() && c.Download != "done" {
+		resp["placeholder"] = true
+		resp["error"] = "Temple Scan devolvió un capítulo sin un número real."
+		resp["fallback"] = true
+		s.json(w, 200, resp)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
 	n, err := s.app.PageCount(ctx, c, m)
@@ -370,7 +381,6 @@ func (s *Server) chapterInfo(w http.ResponseWriter, r *http.Request, u *app.User
 		}
 		s.log.Warn("chapter pages failed", "chapter", c.ID, "source", m.Source, "err", err)
 		resp["error"] = "No se pudo cargar este capítulo desde " + m.SourceName + "."
-		resp["detail"] = err.Error()
 		resp["fallback"] = c.Download != "done"
 	} else {
 		resp["count"] = n
@@ -414,13 +424,16 @@ func (s *Server) chapterAlternatives(w http.ResponseWriter, r *http.Request, u *
 	if !ok {
 		return
 	}
-	num := c.Number
-	alts, err := s.app.Alternatives(r.Context(), m.ID, s.langs(p), &num, p.Adult())
+	var number *float64
+	if !c.IsPlaceholder() {
+		number = &c.Number
+	}
+	alts, err := s.app.Alternatives(r.Context(), m.ID, s.langs(p), number, p.Adult())
 	if err != nil {
 		s.fail(w, 500, "error interno")
 		return
 	}
-	s.json(w, 200, map[string]any{"alternatives": alts, "chapterNumber": c.Number})
+	s.json(w, 200, map[string]any{"alternatives": s.app.VerifyReaderAlternatives(r.Context(), u.ID, alts, p.Adult()), "chapterNumber": number})
 }
 
 var unsafeName = regexp.MustCompile(`[^\p{L}\p{N} ._-]+`)

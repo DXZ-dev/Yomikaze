@@ -54,8 +54,8 @@ func (a *App) CreateUser(username, password, role string) (*User, error) {
 func (a *App) RequestAccount(username, password, language string) (*User, error) {
 	content := language
 	switch language {
-	case "en", "es", "pt", "fr", "de", "it", "ru", "id", "ja", "ko", "zh", "tr", "pl", "ar":
-	case "es-la", "pt-br", "zh-hk":
+	case "en", "es", "pt", "fr", "it", "ja":
+	case "es-la", "pt-br":
 		content, _, _ = strings.Cut(language, "-")
 	default:
 		return nil, errors.New("selecciona un idioma válido para los mangas")
@@ -158,9 +158,9 @@ func (a *App) CreateSession(userID int64) (string, error) {
 
 func (a *App) UserBySession(tok string) (*User, error) {
 	var u User
-	err := a.DB.QueryRow(`SELECT u.id,u.username,u.role,u.created_at FROM sessions s JOIN users u ON u.id=s.user_id
+	err := a.DB.QueryRow(`SELECT u.id,u.username,u.role,u.created_at,COALESCE(u.email,''),u.email_verified FROM sessions s JOIN users u ON u.id=s.user_id
 		WHERE s.token_hash=? AND s.expires_at>? AND u.role<>'pending'`, hashToken(tok), time.Now().Unix()).
-		Scan(&u.ID, &u.Username, &u.Role, &u.Created)
+		Scan(&u.ID, &u.Username, &u.Role, &u.Created, &u.Email, &u.Verified)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

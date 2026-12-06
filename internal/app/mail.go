@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -83,10 +84,15 @@ func (a *App) ResendToken(username, password string) (email, token string, err e
 func (a *App) VerifyEmail(token string) error {
 	h := sha256.Sum256([]byte(token))
 	var uid, exp int64
-	if err := a.DB.QueryRow(`SELECT user_id,expires_at FROM email_tokens WHERE token_hash=?`, hex.EncodeToString(h[:])).Scan(&uid, &exp); err != nil || exp < time.Now().Unix() {
+	var newEmail sql.NullString
+	if err := a.DB.QueryRow(`SELECT user_id,expires_at,new_email FROM email_tokens WHERE token_hash=?`, hex.EncodeToString(h[:])).Scan(&uid, &exp, &newEmail); err != nil || exp < time.Now().Unix() {
 		return ErrBadToken
 	}
-	if _, err := a.DB.Exec(`UPDATE users SET email_verified=1 WHERE id=?`, uid); err != nil {
+	if newEmail.Valid && newEmail.String != "" { // cambio de correo: el enlace confirma la dirección nueva
+		if _, err := a.DB.Exec(`UPDATE users SET email=?, email_verified=1 WHERE id=?`, newEmail.String, uid); err != nil {
+			return ErrBadToken // la dirección ya la tomó otra cuenta
+		}
+	} else if _, err := a.DB.Exec(`UPDATE users SET email_verified=1 WHERE id=?`, uid); err != nil {
 		return err
 	}
 	if _, err := a.DB.Exec(`UPDATE users SET role='user' WHERE id=? AND role='pending'`, uid); err != nil {
@@ -358,4 +364,49 @@ func (a *App) ManualVerify(id int64) error {
 	}
 	a.EnsureAdmins()
 	return nil
+}
+
+// StartEmailChange begins (or changes) the e-mail of a signed-in account. The address only becomes
+// the account's verified e-mail once the link sent to it is opened. Returns the token to mail.
+func (a *App) StartEmailChange(uid int64, email string) (string, error) {
+	email, err := normEmail(email)
+	if err != nil {
+		return "", err
+	}
+	var owner int64
+	if e := a.DB.QueryRow(`SELECT id FROM users WHERE lower(email)=lower(?)`, email).Scan(&owner); e == nil && owner != uid {
+		return "", errors.New("ese correo ya está registrado")
+	}
+	var cur sql.NullString
+	var verified bool
+	if err := a.DB.QueryRow(`SELECT email,email_verified FROM users WHERE id=?`, uid).Scan(&cur, &verified); err != nil {
+		return "", err
+	}
+	tok, err := a.newEmailToken(uid)
+	if err != nil {
+		return "", err
+	}
+	if !verified { // aún sin correo verificado: se guarda ya y queda pendiente de confirmar
+		if _, err := a.DB.Exec(`UPDATE users SET email=?, email_verified=0 WHERE id=?`, email, uid); err != nil {
+			return "", errors.New("ese correo ya está registrado")
+		}
+		return tok, nil
+	}
+	h := sha256.Sum256([]byte(tok))
+	_, err = a.DB.Exec(`UPDATE email_tokens SET new_email=? WHERE token_hash=?`, email, hex.EncodeToString(h[:]))
+	return tok, err
+}
+
+// ResendEmail issues a fresh confirmation link for the address an unverified account already has.
+func (a *App) ResendEmail(uid int64) (email, token string, err error) {
+	var em sql.NullString
+	var verified bool
+	if err = a.DB.QueryRow(`SELECT email,email_verified FROM users WHERE id=?`, uid).Scan(&em, &verified); err != nil {
+		return "", "", err
+	}
+	if !em.Valid || em.String == "" || verified {
+		return "", "", ErrNotFound
+	}
+	token, err = a.newEmailToken(uid)
+	return em.String, token, err
 }

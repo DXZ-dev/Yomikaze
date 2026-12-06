@@ -65,6 +65,7 @@ func (a *App) Start(ctx context.Context) {
 	a.dl.start(ctx, a.Cfg.DownloadWorkers)
 	go a.maintenance(ctx)
 	go a.healthLoop(ctx)
+	go a.reconnectLoop(ctx)
 	go a.backupLoop(ctx)
 	if a.Cfg.UpdateEvery > 0 {
 		go a.updateLoop(ctx)

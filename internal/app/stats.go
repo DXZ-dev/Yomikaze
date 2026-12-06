@@ -30,6 +30,9 @@ type Stats struct {
 	Level        int         `json:"level"`
 	XP           int         `json:"xp"`     // xp dentro del nivel actual
 	NextXP       int         `json:"nextXp"` // xp necesaria para subir
+	Title        string      `json:"title"`
+	Icon         string      `json:"icon"`
+	TotalXP      int         `json:"totalXp"`
 	Badges       []Badge     `json:"badges"`
 }
 
@@ -121,14 +124,8 @@ JOIN manga m ON m.id=c.manga_id WHERE p.user_id=? AND p.read=1 AND (m.adult=0 OR
 		}
 	}
 	st.BestStreak = best
-	// nivel: 10 XP por capítulo; cada nivel pide 100 XP más que el anterior
-	xp, lvl, need := st.ChaptersRead*10, 1, 100
-	for xp >= need {
-		xp -= need
-		lvl++
-		need += 100
-	}
-	st.Level, st.XP, st.NextXP = lvl, xp, need
+	x := a.UserXP(userID)
+	st.Level, st.XP, st.NextXP, st.Title, st.Icon, st.TotalXP = x.Level, x.XP, x.Need, x.Title, x.Icon, x.Total
 	st.Badges = badges(st)
 	grows, err := a.DB.Query(`SELECT m.genres FROM progress p JOIN chapters c ON c.id=p.chapter_id JOIN manga m ON m.id=c.manga_id
 WHERE p.user_id=? AND p.read=1 AND (m.adult=0 OR ?=1)`, userID, ad)

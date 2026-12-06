@@ -98,7 +98,17 @@ func newStatic(web fs.FS, version string) http.Handler {
 			p = "index.html"
 		}
 		versionedPath := strings.HasPrefix(p, prefix)
-		if versionedPath {
+		staleVersion := false
+		// Una pestaña abierta antes de una actualización pide /assets/<hash viejo>/…: se le sirve la versión actual
+		// (sin caché larga) en vez de un 404, y el cliente se recarga solo.
+		if rest, found := strings.CutPrefix(p, "assets/"); found && !versionedPath {
+			if i := strings.IndexByte(rest, '/'); i == 24 {
+				if inner := rest[i+1:]; strings.HasPrefix(inner, "js/") || strings.HasPrefix(inner, "css/") {
+					p, versionedPath, staleVersion = inner, true, true
+				}
+			}
+		}
+		if versionedPath && !staleVersion {
 			p = strings.TrimPrefix(p, prefix)
 			if !strings.HasPrefix(p, "js/") && !strings.HasPrefix(p, "css/") {
 				http.NotFound(w, r)
@@ -140,7 +150,7 @@ func newStatic(web fs.FS, version string) http.Handler {
 		if publicIndex {
 			h.Add("Link", "</icons/landing-art.svg>; rel=preload; as=image")
 		}
-		if versionedPath {
+		if versionedPath && !staleVersion {
 			h.Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
 		h.Set("Vary", "Accept-Encoding")

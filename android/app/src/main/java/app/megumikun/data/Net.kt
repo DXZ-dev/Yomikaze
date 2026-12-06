@@ -39,6 +39,7 @@ class PersistentCookies(ctx: Context) : CookieJar {
 }
 
 class Net(private val ctx: Context) {
+    companion object { const val DEFAULT_SERVER = "https://mg.servitechrd.us" }
     val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
     val cookies = PersistentCookies(ctx)
     val client: OkHttpClient = OkHttpClient.Builder()
@@ -48,7 +49,8 @@ class Net(private val ctx: Context) {
         .build()
     private val sp = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
     var base: String
-        get() = sp.getString("server", "") ?: ""
+        // servidor predeterminado desde la instalación; "Cambiar servidor" lo sustituye por el que elija el usuario
+        get() = sp.getString("server", null)?.takeIf { it.isNotEmpty() } ?: DEFAULT_SERVER
         set(v) { sp.edit().putString("server", v.trim().trimEnd('/')).apply() }
 
     fun abs(path: String): String = if (path.startsWith("http")) path else base + path
@@ -142,6 +144,12 @@ class Net(private val ctx: Context) {
         })
     }
     suspend fun resendVerification(user: String, pass: String) { call("POST", "/register/resend", buildJsonObject { put("username", user); put("password", pass) }) }
+    /** Cuenta el día de hoy (fecha local del teléfono) en la racha y devuelve la racha. */
+    suspend fun visit(): VisitResp = json.decodeFromString(call("POST", "/me/visit", buildJsonObject { put("date", java.time.LocalDate.now().toString()) }))
+    suspend fun xp(): XpResp = get("/me/xp")
+    /** Añade o cambia el correo: se envía un enlace de verificación a la dirección nueva. */
+    suspend fun changeEmail(email: String, password: String) { call("POST", "/me/email", buildJsonObject { put("email", email.trim()); put("password", password) }) }
+    suspend fun resendMyEmail() { call("POST", "/me/email/resend", null) }
     suspend fun me(): MeResp? = try { get<MeResp>("/me") } catch (e: ApiError) { if (e.status == 401) null else throw e }
     suspend fun logout() { runCatching { call("POST", "/logout", null) }; cookies.clear(); app.megumikun.ui.ApiCache.clear() }
 }

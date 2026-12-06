@@ -55,3 +55,17 @@ func TestStaticFallbackAndAPI404(t *testing.T) {
 		t.Errorf("ETag revalidation -> %d", rec.Code)
 	}
 }
+
+func TestStaleAssetVersionServesCurrent(t *testing.T) {
+	h := newStatic(web.FS(), "vtest")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/assets/59639f6bc2a08a32d553395d/js/views/admin.js", nil))
+	if rec.Code != 200 || rec.Header().Get("Cache-Control") == "public, max-age=31536000, immutable" {
+		t.Fatalf("code=%d cache=%q", rec.Code, rec.Header().Get("Cache-Control"))
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/assets/59639f6bc2a08a32d553395d/js/nope.js", nil))
+	if rec.Code != 404 {
+		t.Fatalf("un archivo inexistente debe dar 404, dio %d", rec.Code)
+	}
+}

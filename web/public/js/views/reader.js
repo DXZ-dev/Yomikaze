@@ -316,7 +316,7 @@ export async function view(box, [idStr], ctx) {
     root.append(pill);
   }
 
-  async function openFallback(reason) {
+  async function openFallback(reason, automatic = false) {
     closePanel();
     const boxEl = h('div', { class: 'box stack' });
     panel = h('div', { class: 'panel' }, boxEl);
@@ -328,11 +328,16 @@ export async function view(box, [idStr], ctx) {
       mid ? h('a', { class: 'btn', href: '#/manga/' + mid }, 'Ir a la serie') : null);
     boxEl.append(h('h2', null, 'No se pudo cargar el capítulo'),
       h('p', { class: 'muted' }, reason || 'La fuente actual no responde o el capítulo no está disponible.'),
-      spinner('Buscando este mismo capítulo en otras fuentes…'));
+      spinner(info?.placeholder ? 'Buscando la serie en otras fuentes…' : 'Buscando este mismo capítulo en otras fuentes…'));
     try {
       const { alternatives, chapterNumber } = await get(`/chapters/${id}/alternatives`);
       if (disposed || !panel) return;
       const withCh = alternatives.filter((a) => a.hasChapter);
+      const match = withCh.find((a) => a.match === 'exact');
+      if (automatic && match && !new URLSearchParams(location.hash.split('?')[1]).has('fallback')) {
+        location.replace('#/read/' + match.chapterId + '?fallback=1');
+        return;
+      }
       const without = alternatives.filter((a) => !a.hasChapter);
       boxEl.replaceChildren(...[
         h('h2', null, 'No se pudo cargar el capítulo'),
@@ -342,8 +347,8 @@ export async function view(box, [idStr], ctx) {
             withCh.map((a) => h('div', { class: 'altitem' },
               h('div', { class: 'grow' }, h('div', { class: 'row wrap', style: { gap: '6px' } }, h('b', null, a.sourceName), matchBadge(a.match), a.downloaded && h('span', { class: 'badge ok', title: 'Capítulos guardados en el servidor' }, 'En el servidor')), h('div', { class: 'muted small' }, a.title + ' · ' + chapterLabel({ number: a.chapterNumber, title: a.chapterTitle }))),
               h('a', { class: 'btn primary sm', href: '#/read/' + a.chapterId }, a.downloaded ? 'Leer del servidor' : 'Leer aquí'))))
-          : h('p', null, 'No encontramos este capítulo en otras fuentes.'),
-        without.length > 0 && h('div', null, h('h3', null, 'Fuentes con la serie, pero sin este capítulo'),
+          : h('p', null, chapterNumber == null ? 'La fuente no indicó el número real. Abre la serie en otra fuente para elegir un capítulo.' : 'No encontramos una copia con páginas disponibles para este capítulo.'),
+        without.length > 0 && h('div', null, h('h3', null, 'Otras fuentes con la serie'),
           without.map((a) => h('div', { class: 'altitem dim' },
             h('div', { class: 'grow' }, h('div', { class: 'row wrap', style: { gap: '6px' } }, h('b', null, a.sourceName), matchBadge(a.match)), h('div', { class: 'muted small' }, a.title)),
             h('a', { class: 'btn sm', href: '#/manga/' + a.mangaId }, 'Ver serie')))),
@@ -679,7 +684,7 @@ export async function view(box, [idStr], ctx) {
     if (info.error || !count) {
       stage.replaceChildren(h('div', { class: 'center' }, h('div', { class: 'big' }, '⚠️'), h('h3', null, info.error || 'El capítulo no tiene páginas')));
       setUI(true);
-      openFallback(info.detail || info.error);
+      openFallback(info.error, true);
       return;
     }
     const start = startLast ? count - 1 : info.chapter.read ? 0 : clamp(info.chapter.page || 0);

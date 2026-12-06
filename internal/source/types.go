@@ -117,3 +117,21 @@ func LangMatches(srcLang, want string) bool {
 	}
 	return base(srcLang) == base(want)
 }
+
+// LangMatchesInfo is the strict variant of LangMatches for mixed listings: a
+// multi-language bridge source (Suwayomi "all") cannot filter by language, so it
+// is left out whenever the reader picked a specific language. Native sources
+// such as MangaDex apply the language themselves and stay in.
+func LangMatchesInfo(i Info, want string) bool {
+	want = strings.ToLower(strings.TrimSpace(want))
+	if want == "" {
+		return true
+	}
+	if i.Kind == "bridge" {
+		switch strings.ToLower(strings.TrimSpace(i.Lang)) {
+		case "", "all", "multi", "mul", "other":
+			return false
+		}
+	}
+	return LangMatches(i.Lang, want)
+}

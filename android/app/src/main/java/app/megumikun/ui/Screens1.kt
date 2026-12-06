@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun ServerScreen(done: () -> Unit) {
     val net = App.inst.net
-    var url by remember { mutableStateOf(net.base.ifEmpty { "http://mg.servitechrd.us" }) }
+    var url by remember { mutableStateOf(net.base.ifEmpty { Net.DEFAULT_SERVER }) }
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -40,7 +40,7 @@ fun ServerScreen(done: () -> Unit) {
             Text("Yomikaze", style = MaterialTheme.typography.headlineMedium, color = Violet)
             Text("Tu biblioteca de manga, en tu bolsillo", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 28.dp))
             OutlinedTextField(url, { url = it }, label = { Text("Dirección del servidor") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), shape = RoundedCornerShape(16.dp), isError = err != null, supportingText = { Text(err ?: "Ej.: http://mg.servitechrd.us") })
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), shape = RoundedCornerShape(16.dp), isError = err != null, supportingText = { Text(err ?: "Predeterminado: ${Net.DEFAULT_SERVER}") })
             Spacer(Modifier.height(16.dp))
             Button(onClick = {
                 busy = true; err = null
@@ -71,7 +71,7 @@ fun LoginScreen(onChangeServer: () -> Unit, done: () -> Unit) {
     var verify by remember { mutableStateOf(false) }; var email by remember { mutableStateOf("") }; var resent by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { runCatching { verify = net.get<StatusResp>("/status").emailVerification } }
     LaunchedEffect(register) { if (register && human == null && !humanBusy) { humanBusy = true; human = try { net.solveCaptcha() } catch (e: Exception) { null }; humanBusy = false } }
-    val langs = listOf("en" to "English", "es" to "Español (España)", "es-la" to "Español (Latam)", "pt-br" to "Português (BR)", "pt" to "Português", "fr" to "Français", "de" to "Deutsch", "it" to "Italiano", "ru" to "Русский", "id" to "Indonesia", "ja" to "日本語", "ko" to "한국어", "zh" to "中文 (简)", "zh-hk" to "中文 (繁)", "tr" to "Türkçe", "pl" to "Polski", "ar" to "العربية")
+    val langs = listOf("es" to "🇪🇸 Español (España)", "es-la" to "🇲🇽 Español (Latam)", "en" to "🇬🇧 English", "pt-br" to "🇧🇷 Português (BR)", "pt" to "🇵🇹 Português", "fr" to "🇫🇷 Français", "it" to "🇮🇹 Italiano", "ja" to "🇯🇵 日本語")
     if (forgotOpen) AlertDialog(onDismissRequest = { forgotOpen = false }, title = { Text("Recuperar contraseña") },
         text = { Column {
             Text("Escribe tu correo (o usuario) y te enviaremos un enlace para elegir una contraseña nueva.", style = MaterialTheme.typography.bodyMedium)
@@ -244,6 +244,48 @@ fun DownloadsScreen(nav: NavHostController) {
                     }
                 }
             }
+        }
+    }
+}
+
+
+// ---------------- verificación de correo ----------------
+/** Bloquea la app hasta que la cuenta tiene un correo verificado (igual que en la web). */
+@Composable
+fun EmailGateScreen(username: String, currentEmail: String, onRecheck: () -> Unit, onLogout: () -> Unit) {
+    val net = App.inst.net
+    var email by remember { mutableStateOf(currentEmail) }
+    var pass by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf<String?>(null) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ink, Violet.copy(alpha = .25f), Ink)))) {
+        Column(Modifier.align(Alignment.Center).padding(28.dp).fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Verifica tu correo", style = MaterialTheme.typography.headlineMedium, color = Violet)
+            Text("Hola $username. Para seguir usando tu cuenta necesitas un correo verificado: así podrás recuperar tu contraseña y proteger tu cuenta.",
+                Modifier.padding(top = 8.dp, bottom = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedTextField(email, { email = it }, label = { Text("Correo electrónico") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), shape = RoundedCornerShape(16.dp))
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(pass, { pass = it }, label = { Text("Tu contraseña (para confirmar que eres tú)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), shape = RoundedCornerShape(16.dp))
+            err?.let { Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error) }
+            msg?.let { Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.primary) }
+            Spacer(Modifier.height(14.dp))
+            Button(onClick = {
+                busy = true; err = null; msg = null
+                scope.launch {
+                    try { net.changeEmail(email, pass); pass = ""; msg = "Te enviamos un enlace a ${email.trim()}. Ábrelo y vuelve aquí. Si no lo ves, revisa Spam." } catch (e: ApiError) { err = e.message }
+                    busy = false
+                }
+            }, enabled = !busy && email.isNotBlank() && pass.isNotBlank(), modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) {
+                Text(if (busy) "Enviando…" else "Enviar enlace de verificación")
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = onRecheck, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(16.dp)) { Text("Ya lo verifiqué") }
+            if (currentEmail.isNotBlank()) TextButton(onClick = { scope.launch { try { net.resendMyEmail(); msg = "Enlace reenviado a $currentEmail" } catch (e: ApiError) { err = e.message } } }) { Text("Reenviar enlace a $currentEmail") }
+            TextButton(onClick = onLogout) { Text("Cerrar sesión") }
         }
     }
 }
