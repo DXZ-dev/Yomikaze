@@ -164,6 +164,22 @@ func (s *Server) approveAccount(w http.ResponseWriter, r *http.Request, _ *app.U
 	s.json(w, 200, map[string]bool{"ok": true})
 }
 
+func (s *Server) verifyUserManually(w http.ResponseWriter, r *http.Request, _ *app.User) {
+	id, ok := s.pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	if err := s.app.ManualVerify(id); err != nil {
+		if errors.Is(err, app.ErrNotFound) {
+			s.fail(w, 404, "esa cuenta no tiene correo que verificar")
+		} else {
+			s.fail(w, 500, "error interno")
+		}
+		return
+	}
+	s.json(w, 200, map[string]bool{"ok": true})
+}
+
 func (s *Server) doLogin(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
 	if !s.login.allow("login:" + ip) {

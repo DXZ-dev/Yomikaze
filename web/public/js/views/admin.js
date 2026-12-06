@@ -27,13 +27,13 @@ export async function view(box) {
     const tile = (k, v, sub) => h('div', { class: 'card', style: 'padding:12px;flex:1;min-width:140px' }, h('div', { class: 'muted small' }, k), h('b', { style: 'font-size:1.3rem' }, v), sub ? h('div', { class: 'muted small' }, sub) : null);
     const down = info.sources.filter((s) => s.status === 'down').length;
     const last = bk.backups[0];
-    wrap.append(sec('resumen', 'Resumen', h('div', { class: 'row wrap', style: 'gap:10px' },
+    wrap.append(sec('resumen', 'Resumen', h('div', { class: 'stack' }, h('div', { class: 'row wrap', style: 'gap:10px' },
       tile('Versión', info.version), tile('Usuarios', String(users.users.length), users.users.filter((u) => u.role === 'pending').length + ' pendientes'),
       tile('Disco libre', fmtBytes(info.diskFree), 'de ' + fmtBytes(info.diskTotal)), tile('Descargas', fmtBytes(info.downloadBytes), 'caché ' + fmtBytes(info.cacheBytes)),
       tile('Fuentes', `${info.sources.length - down}/${info.sources.length}`, down ? down + ' caídas' : 'todas activas'),
       tile('Última copia', last ? new Date(last.at * 1000).toLocaleDateString() : '—', last ? fmtBytes(last.size) : 'sin copias')),
       h('div', { class: 'row wrap' },
-        h('button', { class: 'btn', onClick: async () => { try { await post('/library/refresh'); toast('Buscando capítulos nuevos…', 'ok'); } catch (e) { toast(e.message, 'error'); } } }, icon('refresh'), 'Buscar capítulos nuevos ahora'))));
+        h('button', { class: 'btn', onClick: async () => { try { await post('/library/refresh'); toast('Buscando capítulos nuevos…', 'ok'); } catch (e) { toast(e.message, 'error'); } } }, icon('refresh'), 'Buscar capítulos nuevos ahora')))));
 
     // ---- usuarios ----
     const q = h('input', { type: 'search', placeholder: 'Buscar usuario o correo…' });
@@ -45,12 +45,13 @@ export async function view(box) {
           const me = u.id === state.user.id;
           const act = [];
           if (u.role === 'pending') act.push(h('button', { class: 'btn sm', onClick: async () => { try { await post('/users/' + u.id + '/approve', {}); toast('Cuenta aprobada', 'ok'); refresh(); } catch (e) { toast(e.message, 'error'); } } }, 'Aprobar'));
+          if (!u.verified && (u.email || u.protected)) act.push(h('button', { class: 'btn sm', title: 'Marcar el correo como verificado sin esperar el enlace', onClick: async () => { try { await post('/users/' + u.id + '/verify', {}); toast('Correo verificado', 'ok'); refresh(); } catch (e) { toast(e.message, 'error'); } } }, 'Verificar'));
           if (!me && !u.protected && u.role !== 'pending') act.push(h('button', { class: 'btn sm', onClick: async () => { const r = u.role === 'admin' ? 'user' : 'admin'; try { await post('/users/' + u.id + '/role', { role: r }); toast(r === 'admin' ? 'Ahora es administrador' : 'Ahora es usuario', 'ok'); refresh(); } catch (e) { toast(e.message, 'error'); } } }, u.role === 'admin' ? 'Quitar admin' : 'Hacer admin'));
           if (!me && !u.protected) act.push(h('button', { class: 'btn sm danger icon-only', title: 'Eliminar', onClick: async () => { if (!await confirmDialog(`¿Eliminar a "${u.username}" y sus datos de lectura?`, { ok: 'Eliminar', danger: true })) return; try { await del('/users/' + u.id); refresh(); } catch (e) { toast(e.message, 'error'); } } }, icon('trash')));
           return h('tr', null, h('td', null, u.username + (me ? ' (tú)' : '')),
             h('td', { class: 'muted small' }, u.email ? u.email + (u.verified ? ' ✓' : ' ✗') : '—'),
             h('td', null, u.role === 'pending' ? 'Pendiente' : u.role === 'admin' ? (u.protected ? 'Admin 🔒' : 'Admin') : 'Usuario'),
-            h('td', { style: 'white-space:nowrap;display:flex;gap:6px' }, ...act));
+            h('td', null, h('div', { style: 'display:flex;gap:6px;justify-content:flex-end' }, ...act)));
         }));
     };
     q.addEventListener('input', draw); draw();

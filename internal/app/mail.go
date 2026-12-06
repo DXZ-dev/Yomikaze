@@ -346,3 +346,16 @@ func firstLine(s string) string {
 	}
 	return s
 }
+
+// ManualVerify marca el correo de una cuenta como verificado (para cuando el correo no llega) y reaplica los permisos de admin permanentes.
+func (a *App) ManualVerify(id int64) error {
+	res, err := a.DB.Exec(`UPDATE users SET email_verified=1 WHERE id=? AND email IS NOT NULL AND email<>''`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	a.EnsureAdmins()
+	return nil
+}

@@ -152,6 +152,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/users", admin(s.listUsers))
 	mux.HandleFunc("POST /api/users", admin(s.createUser))
 	mux.HandleFunc("POST /api/users/{id}/approve", admin(s.approveAccount))
+	mux.HandleFunc("POST /api/users/{id}/verify", admin(s.verifyUserManually))
 	mux.HandleFunc("DELETE /api/users/{id}", admin(s.deleteUser))
 	mux.HandleFunc("GET /api/admin/info", admin(s.adminInfo))
 	mux.HandleFunc("GET /api/admin/crashes", admin(s.adminCrashes))
