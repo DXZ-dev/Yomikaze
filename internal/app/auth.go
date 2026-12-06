@@ -176,7 +176,7 @@ func (a *App) PurgeSessions() {
 }
 
 func (a *App) ListUsers() ([]User, error) {
-	rows, err := a.DB.Query(`SELECT id,username,role,created_at FROM users ORDER BY id`)
+	rows, err := a.DB.Query(`SELECT id,username,role,created_at,COALESCE(email,''),email_verified FROM users ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -184,9 +184,12 @@ func (a *App) ListUsers() ([]User, error) {
 	var out []User
 	for rows.Next() {
 		var u User
-		if err := rows.Scan(&u.ID, &u.Username, &u.Role, &u.Created); err != nil {
+		var ver int
+		if err := rows.Scan(&u.ID, &u.Username, &u.Role, &u.Created, &u.Email, &ver); err != nil {
 			return nil, err
 		}
+		u.Verified = ver == 1
+		u.Locked = u.Email != "" && a.IsProtectedEmail(u.Email)
 		out = append(out, u)
 	}
 	return out, rows.Err()
@@ -245,4 +248,31 @@ func (a *App) ChangePassword(userID int64, current, next string) error {
 		return err
 	}
 	return a.SetPassword(username, next)
+}
+
+// SetRole changes a user's role between "user" and "admin". Permanent admins cannot be demoted and the last admin is kept.
+func (a *App) SetRole(id int64, role string) error {
+	if role != "user" && role != "admin" {
+		return errors.New("rol no válido")
+	}
+	var cur string
+	var email *string
+	if err := a.DB.QueryRow(`SELECT role,email FROM users WHERE id=?`, id).Scan(&cur, &email); err != nil {
+		return ErrNotFound
+	}
+	if cur == "pending" {
+		return errors.New("primero aprueba la cuenta")
+	}
+	if role == "user" && cur == "admin" {
+		if email != nil && a.IsProtectedEmail(*email) {
+			return errors.New("esta cuenta de administrador está protegida")
+		}
+		var admins int
+		_ = a.DB.QueryRow(`SELECT COUNT(*) FROM users WHERE role='admin'`).Scan(&admins)
+		if admins <= 1 {
+			return errors.New("debe quedar al menos un administrador")
+		}
+	}
+	_, err := a.DB.Exec(`UPDATE users SET role=? WHERE id=?`, role, id)
+	return err
 }

@@ -23,6 +23,7 @@ const ROUTES = [
   { re: /^\/history$/, load: () => import('./views/history.js'), nav: 'history' },
   { re: /^\/downloads$/, load: () => import('./views/downloads.js'), nav: 'downloads' },
   { re: /^\/settings$/, load: () => import('./views/settings.js'), nav: 'settings' },
+  { re: /^\/admin$/, load: () => import('./views/admin.js'), nav: 'settings' },
   { re: /^\/stats$/, load: () => import('./views/stats.js'), nav: 'history' },
   { re: /^\/notifications$/, load: () => import('./views/notifications.js'), nav: 'notifications' },
 ];
@@ -132,6 +133,7 @@ function topRight() {
   const panel = h('div', { class: 'dd-panel acct' },
     h('div', { class: 'dd-head' }, h('b', null, u.username), h('span', { class: 'muted small' }, u.role === 'admin' ? 'Administrador' : 'Usuario')),
     link('#/notifications', 'bell', 'Notificaciones'),
+    u.role === 'admin' && link('#/admin', 'settings', 'Panel de administración'),
     link('#/settings', 'settings', 'Ajustes y cuenta'),
     link('#/downloads', 'download', 'Mis descargas'),
     link('#/history', 'clock', 'Historial'),

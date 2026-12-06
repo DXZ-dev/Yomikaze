@@ -61,6 +61,9 @@ type User struct {
 	Username string `json:"username"`
 	Role     string `json:"role"`
 	Created  int64  `json:"createdAt"`
+	Email    string `json:"email,omitempty"`
+	Verified bool   `json:"verified,omitempty"`
+	Locked   bool   `json:"protected,omitempty"` // cuenta de administrador permanente
 }
 
 // Prefs are free-form per-user settings; the server only interprets a few keys.

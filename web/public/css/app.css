@@ -487,3 +487,7 @@ details.acc > summary::after { content: '▾'; margin-left: auto; color: var(--m
 details.acc:not([open]) > summary::after { transform: rotate(-90deg); }
 details.acc > .acc-body { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 12px; }
 .acc-tools { display: flex; gap: 8px; }
+
+.pw { position: relative; } .pw input { padding-right: 44px; }
+.pw .eye { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); background: transparent; border: 0; cursor: pointer; font-size: 1.1rem; padding: 6px 8px; border-radius: 8px; color: var(--muted); }
+.pw .eye:hover { background: var(--surface2); }

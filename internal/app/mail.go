@@ -171,3 +171,8 @@ func (a *App) SendMail(to, subject, body string) error {
 	}
 	return cl.Quit()
 }
+
+// PurgeUnverified borra las cuentas con correo que nunca lo confirmaron (más de 48 h), para que no ocupen nombres de usuario.
+func (a *App) PurgeUnverified() {
+	_, _ = a.DB.Exec(`DELETE FROM users WHERE role='pending' AND email IS NOT NULL AND email_verified=0 AND created_at < ?`, time.Now().Add(-48*time.Hour).Unix())
+}

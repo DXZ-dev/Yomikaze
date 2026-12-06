@@ -102,6 +102,14 @@ func (s *Server) requestAccount(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, 400, "no se pudo verificar que eres una persona; recarga e inténtalo de nuevo")
 		return
 	}
+	if disposableEmail(strings.TrimSpace(c.Email)) {
+		s.fail(w, 400, "usa un correo real (los correos temporales no se admiten)")
+		return
+	}
+	if !s.regGlobal.allow("all") {
+		s.fail(w, 429, "hay demasiados registros ahora mismo; inténtalo más tarde")
+		return
+	}
 	n, err := s.app.CountUsers()
 	if err != nil {
 		s.fail(w, 500, "error interno")
@@ -166,6 +174,11 @@ func (s *Server) doLogin(w http.ResponseWriter, r *http.Request) {
 	if !s.readJSON(w, r, &c) {
 		return
 	}
+	ukey := "u:" + strings.ToLower(strings.TrimSpace(c.Username))
+	if !s.userFail.allow(ukey) {
+		s.fail(w, 429, "demasiados intentos con este usuario, espera unos minutos")
+		return
+	}
 	u, err := s.app.Authenticate(c.Username, c.Password)
 	if err != nil {
 		if errors.Is(err, app.ErrBadCredentials) {
@@ -182,6 +195,7 @@ func (s *Server) doLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.login.reset("login:" + ip)
+	s.userFail.reset(ukey)
 	s.startSession(w, r, u)
 }
 
@@ -401,4 +415,33 @@ func (s *Server) verifyPage(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 	}
 	fmt.Fprintf(w, `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Yomikaze</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0b12;color:#e9e7f2;font:16px/1.5 system-ui,sans-serif;padding:24px;text-align:center}main{max-width:420px}.i{font-size:3rem}a{display:inline-block;margin-top:18px;background:linear-gradient(135deg,#b69cff,#ff7ab6);color:#1b0f3a;font-weight:800;text-decoration:none;padding:12px 22px;border-radius:14px}</style></head><body><main><div class="i">%s</div><h1>Yomi<span style="color:#b69cff">kaze</span></h1><p>%s</p><a href="/web">Ir a iniciar sesión</a></main></body></html>`, icon, msg)
+}
+
+// POST /api/users/{id}/role — {role:"user"|"admin"}
+func (s *Server) setUserRole(w http.ResponseWriter, r *http.Request, u *app.User) {
+	id, ok := s.pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		Role string `json:"role"`
+	}
+	if !s.readJSON(w, r, &in) {
+		return
+	}
+	if id == u.ID {
+		s.fail(w, 400, "no puedes cambiar tu propio rol")
+		return
+	}
+	if err := s.app.SetRole(id, in.Role); err != nil {
+		s.fail(w, 400, err.Error())
+		return
+	}
+	s.json(w, 200, map[string]any{"ok": true})
+}
+
+// DELETE /api/admin/crashes — borra los informes de errores de la app.
+func (s *Server) clearCrashes(w http.ResponseWriter, r *http.Request, u *app.User) {
+	_ = os.RemoveAll(filepath.Join(s.app.Cfg.DataDir, "crashes"))
+	s.json(w, 200, map[string]any{"ok": true})
 }

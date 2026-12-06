@@ -60,12 +60,14 @@ fun LoginScreen(onChangeServer: () -> Unit, done: () -> Unit) {
     var register by remember { mutableStateOf(false) }
     var u by remember { mutableStateOf("") }; var p by remember { mutableStateOf("") }; var p2 by remember { mutableStateOf("") }
     var lang by remember { mutableStateOf("") }; var langOpen by remember { mutableStateOf(false) }
+    var showPw by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }; var netFail by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }; var sent by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var human by remember { mutableStateOf<Pair<String, String>?>(null) }; var humanBusy by remember { mutableStateOf(false) }; var hp by remember { mutableStateOf("") }
     var verify by remember { mutableStateOf(false) }; var email by remember { mutableStateOf("") }; var resent by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { runCatching { verify = net.get<StatusResp>("/status").emailVerification } }
+    LaunchedEffect(register) { if (register && human == null && !humanBusy) { humanBusy = true; human = try { net.solveCaptcha() } catch (e: Exception) { null }; humanBusy = false } }
     val langs = listOf("en" to "English", "es" to "Español (España)", "es-la" to "Español (Latam)", "pt-br" to "Português (BR)", "pt" to "Português", "fr" to "Français", "de" to "Deutsch", "it" to "Italiano", "ru" to "Русский", "id" to "Indonesia", "ja" to "日本語", "ko" to "한국어", "zh" to "中文 (简)", "zh-hk" to "中文 (繁)", "tr" to "Türkçe", "pl" to "Polski", "ar" to "العربية")
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ink, Pink.copy(alpha = .18f), Ink)))) {
         Column(Modifier.align(Alignment.Center).padding(28.dp).fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -83,11 +85,11 @@ fun LoginScreen(onChangeServer: () -> Unit, done: () -> Unit) {
             Text(if (register) (if (verify) "Te enviaremos un correo para confirmar tu cuenta; al abrir el enlace queda activada al instante." else "Un administrador revisará tu solicitud antes de que puedas entrar.") else net.base, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 20.dp), style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(u, { u = it }, label = { Text("Usuario") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
             Spacer(Modifier.height(10.dp))
-            OutlinedTextField(p, { p = it }, label = { Text("Contraseña") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+            OutlinedTextField(p, { p = it }, label = { Text("Contraseña") }, singleLine = true, visualTransformation = if (showPw) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(), trailingIcon = { IconButton(onClick = { showPw = !showPw }) { Icon(if (showPw) Icons.Default.VisibilityOff else Icons.Default.Visibility, if (showPw) "Ocultar contraseña" else "Mostrar contraseña") } }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
                 supportingText = { if (register) Text("Mínimo 8 caracteres") })
             if (register) {
                 Spacer(Modifier.height(10.dp))
-                OutlinedTextField(p2, { p2 = it }, label = { Text("Repite la contraseña") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
+                OutlinedTextField(p2, { p2 = it }, label = { Text("Repite la contraseña") }, singleLine = true, visualTransformation = if (showPw) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(), trailingIcon = { IconButton(onClick = { showPw = !showPw }) { Icon(if (showPw) Icons.Default.VisibilityOff else Icons.Default.Visibility, if (showPw) "Ocultar contraseña" else "Mostrar contraseña") } }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
                 if (verify) {
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(email, { email = it }, label = { Text("Correo electrónico") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
@@ -101,12 +103,6 @@ fun LoginScreen(onChangeServer: () -> Unit, done: () -> Unit) {
                     DropdownMenu(langOpen, { langOpen = false }) { langs.forEach { (c, n) -> DropdownMenuItem(text = { Text(n) }, onClick = { lang = c; langOpen = false }) } }
                 }
             }
-            if (register) {
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(human != null, { on -> if (!on) human = null else if (!humanBusy) { humanBusy = true; scope.launch { human = try { net.solveCaptcha() } catch (e: Exception) { err = "No se pudo verificar, inténtalo de nuevo"; null }; humanBusy = false } } }, enabled = !humanBusy)
-                    Text(if (humanBusy) "Verificando…" else if (human != null) "No soy un robot ✓" else "No soy un robot")
-                }
-            }
             err?.let { Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             Spacer(Modifier.height(14.dp))
             Button(onClick = {
@@ -114,10 +110,9 @@ fun LoginScreen(onChangeServer: () -> Unit, done: () -> Unit) {
                 if (register && p != p2) { err = "Las contraseñas no coinciden"; return@Button }
                 if (register && p.length < 8) { err = "La contraseña debe tener al menos 8 caracteres"; return@Button }
                 if (register && lang.isEmpty()) { err = "Selecciona tu idioma"; return@Button }
-                if (register && human == null) { err = "Marca «No soy un robot» para continuar"; return@Button }
                 if (register && verify && !email.contains("@")) { err = "Escribe un correo válido"; return@Button }
                 busy = true
-                scope.launch { try { if (register) { net.register(u.trim(), p, lang, email, human); sent = true } else { net.login(u.trim(), p); done() } } catch (e: ApiError) { err = e.message; netFail = e.offline }; busy = false }
+                scope.launch { try { if (register) { val cap = human ?: net.solveCaptcha(); human = null; try { net.register(u.trim(), p, lang, email, cap); sent = true } finally { launch { humanBusy = true; human = try { net.solveCaptcha() } catch (e: Exception) { null }; humanBusy = false } } } else { net.login(u.trim(), p); done() } } catch (e: ApiError) { err = e.message; netFail = e.offline }; busy = false }
             }, enabled = !busy && u.isNotBlank() && p.isNotBlank(), modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) {
                 Text(if (busy) "Enviando…" else if (register) "Enviar solicitud" else "Entrar")
             }

@@ -9,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -31,6 +30,9 @@ type Server struct {
 	static      http.Handler
 	login       *limiter
 	captcha     *captchaBook
+	shield      *shield
+	userFail    *limiter
+	regGlobal   *limiter
 	updMu       sync.Mutex
 	extensionMu sync.Mutex
 	listings    listingCache
@@ -38,11 +40,16 @@ type Server struct {
 }
 
 func New(a *app.App, web fs.FS, version string) *Server {
+	go func() { // limpia registros sin confirmar cada hora
+		for range time.Tick(time.Hour) {
+			a.PurgeUnverified()
+		}
+	}()
 	return &Server{
 		app: a, log: a.Log, version: version,
 		static:  newStatic(web, version),
 		login:   newLimiter(10, 5*time.Minute),
-		captcha: newCaptcha(),
+		captcha: newCaptcha(), shield: newShield(), userFail: newLimiter(8, 15*time.Minute), regGlobal: newLimiter(30, time.Hour),
 	}
 }
 
@@ -141,6 +148,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/users/{id}", admin(s.deleteUser))
 	mux.HandleFunc("GET /api/admin/info", admin(s.adminInfo))
 	mux.HandleFunc("GET /api/admin/crashes", admin(s.adminCrashes))
+	mux.HandleFunc("DELETE /api/admin/crashes", admin(s.clearCrashes))
+	mux.HandleFunc("POST /api/users/{id}/role", admin(s.setUserRole))
 	mux.HandleFunc("GET /api/admin/extensions", admin(s.listExtensions))
 	mux.HandleFunc("POST /api/admin/extensions/{pkg}", admin(s.changeExtension))
 	mux.HandleFunc("DELETE /api/admin/extensions/{pkg}", admin(s.changeExtension))
@@ -187,7 +196,7 @@ func (s *Server) Handler() http.Handler {
 		w.Write([]byte("self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.map(x=>caches.delete(x)))).then(()=>self.registration.unregister())));"))
 	})
 	mux.Handle("/", s.static)
-	return s.recoverer(s.secure(s.logged(gzipJSON(mux))))
+	return s.recoverer(s.secure(s.shield.wrap(s.logged(gzipJSON(mux)))))
 }
 
 // ---------- middleware ----------
@@ -237,11 +246,14 @@ func (s *Server) secure(next http.Handler) http.Handler {
 				http.Redirect(w, r, "https://"+host+r.URL.RequestURI(), http.StatusPermanentRedirect)
 				return
 			}
-			h.Set("Strict-Transport-Security", "max-age=86400")
+			h.Set("Strict-Transport-Security", "max-age=31536000")
 		}
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 		next.ServeHTTP(w, r)
 	})
@@ -351,14 +363,6 @@ func (s *Server) setCookie(w http.ResponseWriter, r *http.Request, tok string) {
 func (s *Server) clearCookie(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", HttpOnly: true, MaxAge: -1,
 		SameSite: http.SameSiteLaxMode, Secure: secureRequest(r, s.app.Cfg.SecureCookie)})
-}
-
-func clientIP(r *http.Request) string {
-	h, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return h
 }
 
 // limiter is a tiny sliding-window rate limiter keyed by string.

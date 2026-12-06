@@ -13,6 +13,13 @@ export function renderAuth(root, mode, onDone, note) {
   const user = h('input', { type: 'text', name: 'username', autocomplete: 'username', required: true, autofocus: true, minLength: 3 });
   const pass = h('input', { type: 'password', name: 'password', autocomplete: newAccount ? 'new-password' : 'current-password', required: true, minLength: newAccount ? 8 : 1 });
   const pass2 = newAccount && h('input', { type: 'password', autocomplete: 'new-password', required: true, minLength: 8 });
+  // ojito para ver/ocultar la contraseña
+  const withEye = (input) => {
+    const b = h('button', { type: 'button', class: 'eye', title: 'Mostrar contraseña', 'aria-label': 'Mostrar u ocultar la contraseña', onClick: () => {
+      const show = input.type === 'password'; input.type = show ? 'text' : 'password'; b.textContent = show ? '🙈' : '👁'; b.title = show ? 'Ocultar contraseña' : 'Mostrar contraseña';
+    } }, '👁');
+    return h('div', { class: 'pw' }, input, b);
+  };
   const language = register && h('select', { name: 'language', required: true },
     h('option', { value: '', selected: true, disabled: true }, 'Selecciona tu idioma'),
     LANGS.map(([code, name]) => h('option', { value: code }, name)));
@@ -21,28 +28,21 @@ export function renderAuth(root, mode, onDone, note) {
   let verify = false;
   if (register) fetch('/api/status').then((r) => r.json()).then((st) => { if (st.emailVerification) { verify = true; email.required = true; emailField.hidden = false; note2.textContent = 'Te enviaremos un correo para confirmar tu cuenta; al abrir el enlace queda activada al instante.'; } }).catch(() => {});
   const note2 = register && h('p', { class: 'muted small' }, 'Un administrador revisará tu solicitud antes de que puedas entrar.');
-  // "No soy un robot": prueba de trabajo invisible (SHA-256) que se resuelve al marcar la casilla
-  let captcha = null;
+  // protección anti-bot invisible: el navegador resuelve una prueba de trabajo en segundo plano mientras escribes
+  let captcha = null, captchaAt = 0;
   const hp = register && h('input', { type: 'text', name: 'website', tabIndex: -1, autocomplete: 'off', 'aria-hidden': 'true', style: 'position:absolute;left:-9999px;width:1px;height:1px;opacity:0' });
-  const humanState = register && h('span', { class: 'muted small' }, '');
-  const human = register && h('input', { type: 'checkbox', onChange: async (ev) => {
-    if (!ev.target.checked) { captcha = null; humanState.textContent = ''; return; }
-    ev.target.disabled = true; humanState.textContent = 'Verificando…';
-    try { captcha = await solveCaptcha(); humanState.textContent = '✓ Verificado'; }
-    catch { ev.target.checked = false; humanState.textContent = 'No se pudo verificar, inténtalo de nuevo'; }
-    ev.target.disabled = false;
-  } });
-  const humanRow = register && h('label', { class: 'field', style: 'display:flex;flex-direction:row;align-items:center;gap:10px' }, human, h('span', { style: 'margin:0' }, 'No soy un robot'), humanState);
+  const prepare = () => solveCaptcha().then((c) => { captcha = c; captchaAt = Date.now(); }).catch(() => {});
+  let pre = register ? prepare() : null;
   const btn = h('button', { class: 'btn primary', type: 'submit' }, setup ? 'Crear administrador' : register ? 'Enviar solicitud' : 'Entrar');
   const form = h('form', {
     class: 'stack',
     onSubmit: async (e) => {
       e.preventDefault();
       err.textContent = '';
-      if (register && !captcha) { err.textContent = 'Marca «No soy un robot» para continuar'; return; }
       if (newAccount && pass.value !== pass2.value) { err.textContent = 'Las contraseñas no coinciden'; return; }
       btn.disabled = true;
       try {
+        if (register) { await pre; if (!captcha || Date.now() - captchaAt > 480000) { captcha = null; await prepare(); } if (!captcha) throw new Error('No se pudo completar la verificación de seguridad, recarga e inténtalo de nuevo'); }
         const result = await post(setup ? '/setup' : register ? '/register' : '/login', { username: user.value, password: pass.value, ...(register ? { language: language.value, email: email.value, website: hp.value, captcha } : {}) });
         if (register) {
           form.replaceWith(h('div', { class: 'stack', role: 'status' },
@@ -55,15 +55,16 @@ export function renderAuth(root, mode, onDone, note) {
       } catch (ex) {
         err.textContent = ex.message;
         btn.disabled = false;
+        if (register) { captcha = null; pre = prepare(); } // el desafío es de un solo uso
       }
     },
   },
   h('label', { class: 'field' }, h('span', null, 'Usuario'), user),
-  h('label', { class: 'field' }, h('span', null, 'Contraseña'), pass),
-  newAccount && h('label', { class: 'field' }, h('span', null, 'Repite la contraseña'), pass2),
+  h('label', { class: 'field' }, h('span', null, 'Contraseña'), withEye(pass)),
+  newAccount && h('label', { class: 'field' }, h('span', null, 'Repite la contraseña'), withEye(pass2)),
   register && emailField,
   register && h('label', { class: 'field' }, h('span', null, 'Idioma de lectura'), language),
-  register && humanRow, register && hp,
+  register && hp,
   err, btn);
   root.replaceChildren(h('div', { class: 'login' }, h('div', { class: 'card' },
     h('div', { class: 'brand' }, LOGO(), 'Yomikaze'),
