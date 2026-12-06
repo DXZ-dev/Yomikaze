@@ -369,9 +369,7 @@ func (s *Server) publicBase(r *http.Request) string {
 
 func (s *Server) sendVerification(r *http.Request, email, user, token string) error {
 	link := s.publicBase(r) + "/verify?token=" + token
-	body := "Hola " + user + ",\n\nPara activar tu cuenta de Yomikaze abre este enlace (vale 24 horas):\n\n" + link +
-		"\n\nSi no fuiste tú, ignora este mensaje.\n"
-	return s.app.SendMail(email, "Confirma tu cuenta de Yomikaze", body)
+	return s.app.SendVerifyMail(email, user, link)
 }
 
 // POST /api/register/resend — reenvía el correo de verificación a una cuenta aún pendiente.

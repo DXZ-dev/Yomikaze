@@ -1,7 +1,15 @@
 package app
 
 import (
+	"bufio"
 	"errors"
+	"io"
+	"mime"
+	"mime/multipart"
+	"net"
+	"net/mail"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -50,5 +58,86 @@ func TestProtectedAdminEmail(t *testing.T) {
 	}
 	if err := a.DeleteUser(u.ID); err == nil {
 		t.Fatal("la cuenta protegida no debe poder eliminarse")
+	}
+}
+
+func TestVerifyMailIsMultipart(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	got := make(chan string, 1)
+	go func() {
+		c, _ := ln.Accept()
+		defer c.Close()
+		r := bufio.NewReader(c)
+		w := func(s string) { c.Write([]byte(s + "\r\n")) }
+		w("220 fake")
+		var data strings.Builder
+		in := false
+		for {
+			l, err := r.ReadString('\n')
+			if err != nil {
+				return
+			}
+			l = strings.TrimRight(l, "\r\n")
+			if in {
+				if l == "." {
+					in = false
+					got <- data.String()
+					w("250 ok")
+				} else {
+					data.WriteString(l + "\n")
+				}
+				continue
+			}
+			switch u := strings.ToUpper(l); {
+			case strings.HasPrefix(u, "EHLO"):
+				w("250-fake")
+				w("250 AUTH PLAIN")
+			case strings.HasPrefix(u, "AUTH"):
+				w("235 ok")
+			case u == "DATA":
+				in = true
+				w("354 go")
+			case u == "QUIT":
+				w("221 bye")
+				return
+			default:
+				w("250 ok")
+			}
+		}
+	}()
+	a, _ := newTestApp(t)
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	a.Cfg.SMTPHost, a.Cfg.SMTPUser, a.Cfg.SMTPPass, a.Cfg.SMTPFrom = "127.0.0.1", "u@x.com", "p", "Yomikaze <u@x.com>"
+	a.Cfg.SMTPPort, _ = strconv.Atoi(port)
+	if err := a.SendVerifyMail("a@b.com", "ana", "https://mg.test/verify?token=abc"); err != nil {
+		t.Fatal(err)
+	}
+	m, err := mail.ReadMessage(strings.NewReader(<-got))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mt, params, err := mime.ParseMediaType(m.Header.Get("Content-Type"))
+	if err != nil || mt != "multipart/alternative" {
+		t.Fatalf("content-type %q %v", mt, err)
+	}
+	mr := multipart.NewReader(m.Body, params["boundary"])
+	kinds := ""
+	for {
+		p, err := mr.NextPart()
+		if err != nil {
+			break
+		}
+		b, _ := io.ReadAll(p)
+		if !strings.Contains(string(b), "https://mg.test/verify?token=abc") {
+			t.Fatalf("falta el enlace en %s", p.Header.Get("Content-Type"))
+		}
+		kinds += p.Header.Get("Content-Type")[:9]
+	}
+	if !strings.Contains(kinds, "text/plai") || !strings.Contains(kinds, "text/html") || m.Header.Get("Message-Id") == "" {
+		t.Fatalf("partes: %s", kinds)
 	}
 }

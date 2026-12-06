@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"html"
 	"mime"
 	"net"
 	"net/mail"
@@ -116,6 +117,25 @@ func (a *App) EnsureAdmins() {
 
 // SendMail sends a plain-text UTF-8 message through the configured SMTP server (STARTTLS on 587, TLS on 465).
 func (a *App) SendMail(to, subject, body string) error {
+	return a.sendRaw(to, subject, "text/plain; charset=utf-8", body)
+}
+
+// SendVerifyMail sends the confirmation e-mail as text + HTML (multipart), which filters trust far more than a bare link.
+func (a *App) SendVerifyMail(to, user, link string) error {
+	text := "Hola " + user + ",\r\n\r\nGracias por registrarte en Yomikaze. Para activar tu cuenta abre este enlace (vale 24 horas):\r\n\r\n" + link +
+		"\r\n\r\nSi tú no creaste esta cuenta, puedes ignorar este mensaje; no se hará nada.\r\n\r\n— Yomikaze\r\n"
+	esc := html.EscapeString
+	page := `<!doctype html><html lang="es"><body style="margin:0;background:#f4f3f8;font-family:Arial,Helvetica,sans-serif;color:#1d1b2b"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:28px 12px"><table role="presentation" width="480" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border-radius:14px;padding:28px"><tr><td>` +
+		`<h2 style="margin:0 0 12px">Yomi<span style="color:#7b5cff">kaze</span></h2><p style="margin:0 0 14px">Hola <b>` + esc(user) + `</b>,</p><p style="margin:0 0 18px">Gracias por registrarte. Confirma tu correo para activar tu cuenta:</p>` +
+		`<p style="margin:0 0 22px"><a href="` + esc(link) + `" style="background:#7b5cff;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:bold;display:inline-block">Activar mi cuenta</a></p>` +
+		`<p style="font-size:13px;color:#666;margin:0 0 8px">O copia este enlace en tu navegador (vale 24 horas):<br>` + esc(link) + `</p><p style="font-size:13px;color:#666;margin:0">Si no creaste esta cuenta, ignora este mensaje.</p></td></tr></table></td></tr></table></body></html>`
+	b := "yk" + hex.EncodeToString(msgID())
+	body := "--" + b + "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" + text +
+		"\r\n--" + b + "\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" + page + "\r\n--" + b + "--"
+	return a.sendRaw(to, "Activa tu cuenta de Yomikaze", `multipart/alternative; boundary="`+b+`"`, body)
+}
+
+func (a *App) sendRaw(to, subject, contentType, body string) error {
 	c := a.Cfg
 	from := c.SMTPFrom
 	if from == "" {
@@ -165,14 +185,25 @@ func (a *App) SendMail(to, subject, body string) error {
 		return err
 	}
 	msg := "From: " + from + "\r\nTo: " + to + "\r\nSubject: " + mime.QEncoding.Encode("utf-8", subject) +
-		"\r\nDate: " + time.Now().Format(time.RFC1123Z) + "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" + body + "\r\n"
+		"\r\nMessage-ID: <" + hex.EncodeToString(msgID()) + "@" + domainOf(fromAddr) + ">\r\nDate: " + time.Now().Format(time.RFC1123Z) + "\r\nMIME-Version: 1.0\r\nContent-Type: " + contentType + "\r\nContent-Transfer-Encoding: 8bit\r\nReply-To: " + fromAddr + "\r\nAuto-Submitted: auto-generated\r\nX-Auto-Response-Suppress: All\r\n\r\n" + body + "\r\n"
 	if _, err := w.Write([]byte(msg)); err != nil {
 		return err
 	}
 	if err := w.Close(); err != nil {
 		return err
 	}
-	return cl.Quit()
+	err = cl.Quit()
+	a.Log.Info("verification mail accepted by SMTP server", "to", to)
+	return err
+}
+
+func msgID() []byte { b := make([]byte, 12); _, _ = rand.Read(b); return b }
+
+func domainOf(addr string) string {
+	if i := strings.LastIndex(addr, "@"); i >= 0 {
+		return addr[i+1:]
+	}
+	return "localhost"
 }
 
 // PurgeUnverified borra las cuentas con correo que nunca lo confirmaron (más de 48 h), para que no ocupen nombres de usuario.
@@ -208,8 +239,7 @@ func (a *App) SendAdminVerifications(base string) ([]string, error) {
 		if err != nil {
 			return notes, err
 		}
-		body := "Confirma este correo para activar tu cuenta de administrador de Yomikaze (vale 24 horas):\n\n" + base + "/verify?token=" + tok + "\n"
-		if err := a.SendMail(e, "Confirma tu cuenta de Yomikaze", body); err != nil {
+		if err := a.SendVerifyMail(e, strings.Split(e, "@")[0], base+"/verify?token="+tok); err != nil {
 			return notes, fmt.Errorf("enviar a %s: %w", e, err)
 		}
 		notes = append(notes, "enviado a "+e+" "+created)
