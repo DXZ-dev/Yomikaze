@@ -1,0 +1,46 @@
+name: Release
+# Push a tag like v1.0.0 and this publishes the binaries that install.sh downloads.
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+  packages: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: go test ./...
+      - name: Build
+        run: make release VERSION=${GITHUB_REF_NAME}
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/mangaku_linux_amd64.tar.gz
+            dist/mangaku_linux_arm64.tar.gz
+            dist/checksums.txt
+            install.sh
+          generate_release_notes: true
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: VERSION=${{ github.ref_name }}
+          tags: |
+            ghcr.io/${{ github.repository }}:${{ github.ref_name }}
+            ghcr.io/${{ github.repository }}:latest

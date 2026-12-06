@@ -1,0 +1,3 @@
+-keepclassmembers class app.megumikun.data.** { *; }
+-keep class kotlinx.serialization.** { *; }
+-dontwarn org.slf4j.**

@@ -1,0 +1,194 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+	"time"
+	"unicode"
+
+	"mangaku/internal/source"
+)
+
+// Alt is the same series found in another source. When the requested chapter
+// number exists there, ChapterID points straight to it so the reader can jump
+// to the exact chapter the user was trying to open.
+type Alt struct {
+	MangaID       int64   `json:"mangaId"`
+	Source        string  `json:"source"`
+	SourceName    string  `json:"sourceName"`
+	Title         string  `json:"title"`
+	Score         float64 `json:"score"`
+	Match         string  `json:"match"` // exact | related | description
+	HasChapter    bool    `json:"hasChapter"`
+	ChapterID     int64   `json:"chapterId,omitempty"`
+	ChapterNumber float64 `json:"chapterNumber,omitempty"`
+	ChapterTitle  string  `json:"chapterTitle,omitempty"`
+	Chapters      int     `json:"chapters"`
+	Downloaded    bool    `json:"downloaded,omitempty"`
+}
+
+type altEntry struct {
+	alts []Alt
+	exp  time.Time
+}
+
+// minAltScore is the title similarity needed to treat two entries as one series.
+const minAltScore = 0.82
+
+// Alternatives looks for the same manga in every other source. If chapter is
+// non-nil, it also looks for that chapter number in each candidate.
+func (a *App) Alternatives(ctx context.Context, mangaID int64, langs []string, chapter *float64, allowAdult bool) ([]Alt, error) {
+	m, err := a.GetManga(0, mangaID, nil)
+	if err != nil {
+		return nil, err
+	}
+	if m.Description == "" || m.DetailsAt == 0 { // synopsis/author feed the last-resort matching
+		dctx, dcancel := context.WithTimeout(ctx, 15*time.Second)
+		_ = a.EnsureDetails(dctx, m, false)
+		dcancel()
+		if m2, err := a.GetManga(0, mangaID, nil); err == nil {
+			m = m2
+		}
+	}
+	chKey := "-"
+	if chapter != nil {
+		chKey = fmt.Sprint(*chapter)
+	}
+	key := fmt.Sprintf("%d|%s|%s|%v", mangaID, chKey, strings.Join(langs, ","), allowAdult)
+	a.altMu.Lock()
+	if e, ok := a.alts[key]; ok && time.Now().Before(e.exp) {
+		a.altMu.Unlock()
+		return e.alts, nil
+	}
+	a.altMu.Unlock()
+
+	sctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	defer cancel()
+	sctx = source.WithLangs(source.WithAdult(sctx, allowAdult || m.Adult), langs)
+
+	out := a.searchPhases(sctx, m, langs, chapter, pickAltSources(a.Sources.List(), m.Source, langs, allowAdult || m.Adult, a.isDown))
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Downloaded != out[j].Downloaded {
+			return out[i].Downloaded
+		}
+		if out[i].HasChapter != out[j].HasChapter {
+			return out[i].HasChapter
+		}
+		if ri, rj := matchRank(out[i].Match), matchRank(out[j].Match); ri != rj {
+			return ri < rj
+		}
+		return out[i].Score > out[j].Score
+	})
+	if out == nil {
+		out = []Alt{}
+	}
+	a.altMu.Lock()
+	a.alts[key] = altEntry{alts: out, exp: time.Now().Add(10 * time.Minute)}
+	if len(a.alts) > 200 {
+		for k, e := range a.alts {
+			if time.Now().After(e.exp) {
+				delete(a.alts, k)
+			}
+		}
+	}
+	a.altMu.Unlock()
+	return out, nil
+}
+
+// normTitle lowercases and keeps only letters and digits.
+func normTitle(s string) []string {
+	var words []string
+	var cur strings.Builder
+	flush := func() {
+		if cur.Len() > 0 {
+			words = append(words, cur.String())
+			cur.Reset()
+		}
+	}
+	for _, r := range strings.ToLower(s) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			cur.WriteRune(r)
+		} else {
+			flush()
+		}
+	}
+	flush()
+	return words
+}
+
+// titleScore returns a 0..1 similarity between two manga titles.
+func titleScore(a, b string) float64 {
+	wa, wb := normTitle(a), normTitle(b)
+	if len(wa) == 0 || len(wb) == 0 {
+		return 0
+	}
+	ja, jb := strings.Join(wa, ""), strings.Join(wb, "")
+	if ja == jb {
+		return 1
+	}
+	set := map[string]bool{}
+	for _, w := range wa {
+		set[w] = true
+	}
+	inter := 0
+	setB := map[string]bool{}
+	for _, w := range wb {
+		if setB[w] {
+			continue
+		}
+		setB[w] = true
+		if set[w] {
+			inter++
+		}
+	}
+	union := len(set) + len(setB) - inter
+	jacc := float64(inter) / float64(union)
+	// one title containing the other (e.g. subtitle differences)
+	short, long := ja, jb
+	if len(short) > len(long) {
+		short, long = long, short
+	}
+	if len(short) >= 6 && strings.Contains(long, short) && float64(len(short)) >= 0.7*float64(len(long)) {
+		jacc = math.Max(jacc, 0.9)
+	}
+	return jacc
+}
+
+// maxAltSources bounds how many sources are searched for alternatives, so a
+// bridge with 100+ sources does not turn one failed chapter into 100 searches.
+const maxAltSources = 24
+
+// pickAltSources chooses which sources to search: never the current one, never
+// +18-only sources unless allowed, skipping ones that are down, and preferring
+// sources in the user's languages (then multi-language, then the rest).
+func pickAltSources(all []source.Source, current string, langs []string, allowAdult bool, down func(string) bool) []source.Source {
+	rank := func(info source.Info) int {
+		l := strings.ToLower(info.Lang)
+		for _, want := range langs {
+			w := strings.ToLower(want)
+			if l == w || strings.HasPrefix(l, w+"-") || strings.HasPrefix(w, l+"-") {
+				return 0
+			}
+		}
+		if l == "multi" || l == "" {
+			return 1
+		}
+		return 2
+	}
+	var out []source.Source
+	for _, s := range all {
+		info := s.Info()
+		if info.ID == current || (info.Adult && !allowAdult) || down(info.ID) || rank(info) == 2 {
+			continue
+		}
+		out = append(out, s)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return rank(out[i].Info()) < rank(out[j].Info()) })
+	if len(out) > maxAltSources {
+		out = out[:maxAltSources]
+	}
+	return out
+}

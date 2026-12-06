@@ -1,0 +1,17 @@
+services:
+  mangaku:
+    build: .
+    # image: ghcr.io/DXZ-dev/Yomikaze:latest   # ← usa esto cuando publiques la imagen
+    container_name: mangaku
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data               # base de datos, descargas y caché
+      - ./library:/library:ro      # (opcional) tu manga local: CBZ/ZIP o carpetas
+      - ./sources:/sources:ro      # (opcional) fuentes JSON extra
+    environment:
+      MANGAKU_LANGS: "en,es"
+      MANGAKU_UPDATE_HOURS: "6"
+      MANGAKU_CACHE_MB: "2048"
+    user: "1000:1000"              # ajusta al dueño de ./data

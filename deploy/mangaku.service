@@ -1,0 +1,33 @@
+[Unit]
+Description=Mangaku - servidor de manga autoalojado
+Documentation=https://github.com/DXZ-dev/Yomikaze
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mangaku
+Group=mangaku
+EnvironmentFile=-/etc/mangaku/mangaku.env
+ExecStart=/usr/local/bin/mangaku
+Restart=on-failure
+RestartSec=3
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+ReadWritePaths=/var/lib/mangaku
+StateDirectory=mangaku
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

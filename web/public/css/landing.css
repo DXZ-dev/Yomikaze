@@ -1,0 +1,41 @@
+.auth-heading { margin: .9rem 0 .4rem; font-size: 1.35rem; }
+.auth-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem; margin-top: 1rem; }
+.auth-links a { color: var(--accent); text-decoration: underline; }
+
+.mk-home { min-height: 100svh; color: #f5f2ff; background: #12101b; }
+.mk-header, .mk-main { width: min(1200px, calc(100% - 64px)); margin-inline: auto; }
+.mk-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 24px 0; border-bottom: 1px solid #ffffff22; }
+.mk-header .brand { color: #f5f2ff; }
+.mk-signin, .mk-cta { display: inline-flex; justify-content: center; align-items: center; min-height: 44px; padding: .65rem 1.1rem; border-radius: 9px; font-weight: 700; }
+.mk-signin { border: 1px solid #ffffff40; color: #f5f2ff; }
+.mk-cta { background: #c2afff; color: #1c1135; }
+.mk-signin:hover { background: #ffffff16; }
+.mk-cta:hover { background: #d9cbff; }
+.mk-home a:focus-visible { outline: 2px solid #f5f2ff; outline-offset: 4px; }
+.mk-hero { display: grid; grid-template-columns: 1fr 1.05fr; align-items: center; gap: 32px; padding: clamp(42px, 7vw, 96px) 0; }
+.mk-copy h1 { margin: 0; font-size: clamp(2.6rem, 6vw, 5.4rem); font-weight: 850; line-height: .99; letter-spacing: -.065em; }
+.mk-copy h1 span { color: #c6b5ff; }
+.mk-copy p { max-width: 38ch; color: #d5cde4; font-size: 1.125rem; line-height: 1.6; margin: 22px 0; }
+.mk-copy .mk-note { font-size: .875rem; margin: 12px 0 0; }
+.mk-art { display: block; width: 100%; height: auto; border-radius: 22px; }
+.mk-features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; border-top: 1px solid #ffffff22; padding: 30px 0 42px; }
+.mk-features svg { color: #c6b5ff; }
+.mk-features h2 { margin: .5rem 0 .25rem; font-size: 1.05rem; }
+.mk-features p { margin: 0; color: #d5cde4; line-height: 1.5; }
+@media (max-width: 720px) {
+  .mk-main, .mk-header { width: calc(100% - 36px); }
+  .mk-hero { grid-template-columns: 1fr; gap: 28px; padding: 38px 0; }
+  .mk-art { max-width: 500px; }
+  .mk-features { grid-template-columns: 1fr; gap: 18px; }
+}
+
+.mcard .cover-placeholder, .hero .cover .cover-placeholder {
+  display: grid;
+  align-content: end;
+  width: 100%;
+  height: 100%;
+  padding: clamp(4px, 4%, 12px);
+  text-align: center;
+  overflow-wrap: anywhere;
+  background: url('/icons/yk-icon.svg') center 38% / 35% auto no-repeat, linear-gradient(155deg, var(--surface2), var(--surface));
+}

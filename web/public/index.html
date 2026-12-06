@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e0f13">
+  <meta name="color-scheme" content="dark light">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>Yomikaze · Lector de manga online y app para Android</title>
+  <script>if(location.pathname==='/'&&/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent))location.replace('/get')</script>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/yk-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/yk-icon-192.png">
+  <link rel="stylesheet" href="__ASSET_ROOT__/css/app.css">
+  <meta name="description" content="Yomikaze: lee manga online y descarga capítulos para leer sin conexión. Biblioteca personal, recomendaciones por género, lector vertical y app nativa para Android.">
+  <meta name="keywords" content="manga, leer manga online, lector de manga, app manga android, biblioteca de manga, manga sin conexión">
+  <meta name="robots" content="index,follow">
+  <meta property="og:type" content="website"><meta property="og:site_name" content="Yomikaze">
+  <meta property="og:title" content="Yomikaze · Lector de manga y app para Android">
+  <meta property="og:description" content="Tu biblioteca de manga en cualquier lugar: lector vertical, descargas al teléfono y avisos de capítulos nuevos.">
+  <meta name="twitter:card" content="summary">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Yomikaze","applicationCategory":"EntertainmentApplication","operatingSystem":"Android, Web","description":"Lector de manga con biblioteca personal, descargas sin conexión y recomendaciones por género.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+  <link rel="stylesheet" href="__ASSET_ROOT__/css/landing.css">
+  <link rel="modulepreload" href="__ASSET_ROOT__/js/app.js">
+  <link rel="modulepreload" href="__ASSET_ROOT__/js/state.js">
+  <link rel="modulepreload" href="__ASSET_ROOT__/js/api.js">
+  <link rel="modulepreload" href="__ASSET_ROOT__/js/ui.js">
+  <link rel="modulepreload" href="__ASSET_ROOT__/js/prefs.js">
+  <link rel="modulepreload" href="__ASSET_ROOT__/js/offline.js">
+  <link rel="modulepreload" href="__ASSET_ROOT__/js/notify.js">
+  <link rel="modulepreload" href="__ASSET_ROOT__/js/permissions.js">
+  <link rel="modulepreload" href="__ASSET_ROOT__/js/views/auth.js">
+  <link rel="modulepreload" href="__ASSET_ROOT__/js/views/landing.js">
+</head>
+<body>
+  <div id="app"><!--INITIAL_VIEW--></div>
+  <template id="landing-template"><div class="mk-home">
+  <header class="mk-header">
+    <a href="#/" class="brand"><img src="/icons/yk-icon.svg" alt="" width="26" height="26">Yomikaze</a>
+    <a href="#/login" class="mk-signin">Iniciar sesión</a>
+  </header>
+  <main class="mk-main">
+    <section class="mk-hero" aria-labelledby="mk-title">
+      <div class="mk-copy">
+        <h1 id="mk-title">Tu manga,<br><span>en un solo lugar.</span></h1>
+        <p>Organiza tu biblioteca, sigue tus series y vuelve al capítulo donde te quedaste.</p>
+        <a class="mk-cta" href="#/register">Solicitar acceso</a>
+        <p class="mk-note">Las cuentas requieren aprobación de un administrador.</p>
+      </div>
+      <img class="mk-art" src="/icons/landing-art.svg" alt="" width="620" height="500" fetchpriority="high">
+    </section>
+    <section class="mk-features" aria-label="Funciones de Yomikaze">
+      <article><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h5v16H4zM11 4h5v16h-5zM18 6l3 .8-3.4 13.2-3-.8z"/></svg><h2>Tu biblioteca</h2><p>Guarda títulos y organízalos en colecciones.</p></article>
+      <article><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5zM4 19V5.5"/></svg><h2>Tu progreso</h2><p>Retoma la lectura desde la última página.</p></article>
+      <article><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg><h2>Lectura sin conexión</h2><p>Guarda capítulos para leerlos cuando estés fuera de línea.</p></article>
+    </section>
+  </main>
+</div></template>
+  <div id="toasts" aria-live="polite"></div>
+  <script type="module" src="__ASSET_ROOT__/js/app.js"></script>
+</body>
+</html>

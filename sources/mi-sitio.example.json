@@ -1,0 +1,12 @@
+{
+  "id": "mi-sitio",
+  "name": "Mi Sitio (plantilla)",
+  "lang": "es",
+  "baseUrl": "https://ejemplo.com",
+  "rateMs": 600,
+  "popular": { "url": "/populares?page={page}", "item": "div.card", "title": "a.titulo", "link": "a.titulo@href", "cover": "img@data-src|src", "next": "a.siguiente" },
+  "search":  { "url": "/buscar?q={query}&page={page}", "item": "div.card", "title": "a.titulo", "link": "a.titulo@href", "cover": "img@data-src|src" },
+  "details": { "title": "h1", "cover": "div.portada img@src", "description": "div.sinopsis", "author": "span.autor", "status": "span.estado", "genres": "div.generos a" },
+  "chapters": { "item": "ul.capitulos li", "title": "a", "link": "a@href", "date": "span.fecha" },
+  "pages": { "item": "div.lector img", "attr": "data-src|src" }
+}

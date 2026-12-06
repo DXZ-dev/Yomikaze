@@ -1,0 +1,20 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: go vet ./...
+      - run: go test ./...
+      - run: CGO_ENABLED=0 go build ./cmd/mangaku
+      - name: Shell syntax
+        run: bash -n install.sh
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Frontend syntax
+        run: for f in web/public/js/*.js web/public/js/views/*.js; do node --check "$f"; done
