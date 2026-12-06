@@ -125,10 +125,7 @@ func (a *App) SendVerifyMail(to, user, link string) error {
 	text := "Hola " + user + ",\r\n\r\nGracias por registrarte en Yomikaze. Para activar tu cuenta abre este enlace (vale 24 horas):\r\n\r\n" + link +
 		"\r\n\r\nSi tú no creaste esta cuenta, puedes ignorar este mensaje; no se hará nada.\r\n\r\n— Yomikaze\r\n"
 	esc := html.EscapeString
-	page := `<!doctype html><html lang="es"><body style="margin:0;background:#f4f3f8;font-family:Arial,Helvetica,sans-serif;color:#1d1b2b"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:28px 12px"><table role="presentation" width="480" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border-radius:14px;padding:28px"><tr><td>` +
-		`<h2 style="margin:0 0 12px">Yomi<span style="color:#7b5cff">kaze</span></h2><p style="margin:0 0 14px">Hola <b>` + esc(user) + `</b>,</p><p style="margin:0 0 18px">Gracias por registrarte. Confirma tu correo para activar tu cuenta:</p>` +
-		`<p style="margin:0 0 22px"><a href="` + esc(link) + `" style="background:#7b5cff;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:bold;display:inline-block">Activar mi cuenta</a></p>` +
-		`<p style="font-size:13px;color:#666;margin:0 0 8px">O copia este enlace en tu navegador (vale 24 horas):<br>` + esc(link) + `</p><p style="font-size:13px;color:#666;margin:0">Si no creaste esta cuenta, ignora este mensaje.</p></td></tr></table></td></tr></table></body></html>`
+	page := mailPage("Activa tu cuenta", "Hola <b>"+esc(user)+"</b>, gracias por registrarte. Confirma tu correo para activar tu cuenta.", "Activar mi cuenta", link, "El enlace vale 24 horas. Si no creaste esta cuenta, ignora este mensaje.")
 	b := "yk" + hex.EncodeToString(msgID())
 	body := "--" + b + "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" + text +
 		"\r\n--" + b + "\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" + page + "\r\n--" + b + "--"
@@ -245,4 +242,67 @@ func (a *App) SendAdminVerifications(base string) ([]string, error) {
 		notes = append(notes, "enviado a "+e+" "+created)
 	}
 	return notes, nil
+}
+
+// RequestPasswordReset looks an account up by e-mail or username and returns a one-hour token. ok=false means "nothing to send"
+// (the caller must answer the same either way so nobody can probe which accounts exist).
+func (a *App) RequestPasswordReset(identifier string) (email, user, token string, ok bool) {
+	identifier = strings.TrimSpace(identifier)
+	if identifier == "" || len(identifier) > 200 {
+		return
+	}
+	var id int64
+	var em *string
+	err := a.DB.QueryRow(`SELECT id,username,email FROM users WHERE role<>'pending' AND email IS NOT NULL AND email_verified=1 AND (lower(email)=lower(?) OR username=?)`, identifier, identifier).Scan(&id, &user, &em)
+	if err != nil || em == nil {
+		return
+	}
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return
+	}
+	token = hex.EncodeToString(b)
+	h := sha256.Sum256([]byte(token))
+	_, _ = a.DB.Exec(`DELETE FROM password_tokens WHERE user_id=?`, id)
+	if _, err := a.DB.Exec(`INSERT INTO password_tokens(token_hash,user_id,expires_at) VALUES(?,?,?)`, hex.EncodeToString(h[:]), id, time.Now().Add(time.Hour).Unix()); err != nil {
+		return
+	}
+	return *em, user, token, true
+}
+
+// ResetPassword sets a new password from a valid token and signs the user out everywhere.
+func (a *App) ResetPassword(token, password string) error {
+	h := hex.EncodeToString(func() []byte { x := sha256.Sum256([]byte(token)); return x[:] }())
+	var uid, exp int64
+	var username string
+	if err := a.DB.QueryRow(`SELECT t.user_id,t.expires_at,u.username FROM password_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=?`, h).Scan(&uid, &exp, &username); err != nil || exp < time.Now().Unix() {
+		return ErrBadToken
+	}
+	if err := a.SetPassword(username, password); err != nil {
+		return err
+	}
+	_, _ = a.DB.Exec(`DELETE FROM password_tokens WHERE user_id=?`, uid)
+	_, _ = a.DB.Exec(`DELETE FROM sessions WHERE user_id=?`, uid)
+	return nil
+}
+
+// SendResetMail sends the password-reset e-mail (text + HTML).
+func (a *App) SendResetMail(to, user, link string) error {
+	text := "Hola " + user + ",\r\n\r\nRecibimos una solicitud para restablecer tu contraseña de Yomikaze. Abre este enlace (vale 1 hora):\r\n\r\n" + link + "\r\n\r\nSi no fuiste tú, ignora este mensaje: tu contraseña no cambiará.\r\n\r\n— Yomikaze\r\n"
+	esc := html.EscapeString
+	page := mailPage("Restablecer tu contraseña", "Hola <b>"+esc(user)+"</b>, recibimos una solicitud para restablecer tu contraseña.", "Cambiar mi contraseña", link, "El enlace vale 1 hora. Si no fuiste tú, ignora este mensaje: tu contraseña no cambiará.")
+	b := "yk" + hex.EncodeToString(msgID())
+	body := "--" + b + "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" + text +
+		"\r\n--" + b + "\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" + page + "\r\n--" + b + "--"
+	return a.sendRaw(to, "Restablece tu contraseña de Yomikaze", `multipart/alternative; boundary="`+b+`"`, body)
+}
+
+// mailPage renders the shared, table-based (client-safe) HTML layout.
+func mailPage(title, intro, button, link, foot string) string {
+	esc := html.EscapeString
+	return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;background:#eeecf6;font-family:Arial,Helvetica,sans-serif;color:#1d1b2b"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:28px 12px">` +
+		`<table role="presentation" width="480" cellpadding="0" cellspacing="0" style="max-width:480px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden"><tr><td style="background:#1b1830;padding:22px 28px;color:#ffffff;font-size:22px;font-weight:bold;letter-spacing:-.3px">Yomi<span style="color:#b69cff">kaze</span></td></tr>` +
+		`<tr><td style="padding:28px"><h2 style="margin:0 0 14px;font-size:20px">` + esc(title) + `</h2><p style="margin:0 0 22px;line-height:1.5;font-size:15px">` + intro + `</p>` +
+		`<p style="margin:0 0 24px"><a href="` + esc(link) + `" style="background:#7b5cff;color:#ffffff;text-decoration:none;padding:14px 26px;border-radius:12px;font-weight:bold;font-size:15px;display:inline-block">` + esc(button) + `</a></p>` +
+		`<p style="font-size:12px;color:#6b6880;margin:0 0 6px;line-height:1.5">¿El botón no funciona? Copia este enlace en tu navegador:<br><span style="word-break:break-all">` + esc(link) + `</span></p><p style="font-size:12px;color:#6b6880;margin:12px 0 0">` + esc(foot) + `</p></td></tr></table></td></tr></table></body></html>`
 }

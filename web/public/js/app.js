@@ -194,7 +194,7 @@ let publicPage = false;
 
 function renderPublic() {
   const { path } = parseHash();
-  if (path === '/login' || path === '/register') {
+  if (path === '/login' || path === '/register' || path === '/forgot') {
     renderAuth(root, path.slice(1), (me) => {
       publicPage = false;
       location.hash = '#/library';

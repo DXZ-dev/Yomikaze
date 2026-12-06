@@ -8,6 +8,8 @@ export { LOGO };
 export function renderAuth(root, mode, onDone, note) {
   const setup = mode === 'setup';
   const register = mode === 'register';
+  const forgot = mode === 'forgot';
+  if (forgot) return renderForgot(root);
   const newAccount = setup || register;
   const err = h('div', { class: 'error small', role: 'alert' });
   const user = h('input', { type: 'text', name: 'username', autocomplete: 'username', required: true, autofocus: true, minLength: 3 });
@@ -75,6 +77,7 @@ export function renderAuth(root, mode, onDone, note) {
     form,
     !setup && h('div', { class: 'auth-links' },
       h('a', { href: register ? '#/login' : '#/register' }, register ? 'Ya tengo cuenta' : 'Registrarme'),
+      !register && h('a', { href: '#/forgot' }, '¿Olvidaste tu contraseña?'),
       h('a', { href: '#/' }, 'Volver a la portada')))));
 }
 
@@ -100,4 +103,30 @@ async function solveCaptcha() {
     if (z >= c.bits) return { token: c.token, nonce: String(n) };
   }
   throw new Error('captcha');
+}
+
+/** Pantalla «¿Olvidaste tu contraseña?»: pide el correo (o usuario) y envía un enlace de un solo uso. */
+function renderForgot(root) {
+  const err = h('div', { class: 'error small', role: 'alert' });
+  const who = h('input', { type: 'text', name: 'identifier', autocomplete: 'username', required: true, autofocus: true, placeholder: 'Correo o usuario' });
+  const hp = h('input', { type: 'text', name: 'website', tabIndex: -1, autocomplete: 'off', 'aria-hidden': 'true', style: 'position:absolute;left:-9999px;width:1px;height:1px;opacity:0' });
+  let captcha = null;
+  const prepare = () => solveCaptcha().then((c) => { captcha = c; }).catch(() => {});
+  let pre = prepare();
+  const btn = h('button', { class: 'btn primary', type: 'submit' }, 'Enviar enlace');
+  const form = h('form', { class: 'stack', onSubmit: async (e) => {
+    e.preventDefault(); err.textContent = ''; btn.disabled = true;
+    try {
+      await pre; if (!captcha) { await prepare(); if (!captcha) throw new Error('No se pudo completar la verificación de seguridad, recarga e inténtalo de nuevo'); }
+      await post('/password/forgot', { identifier: who.value, website: hp.value, captcha });
+      form.replaceWith(h('div', { class: 'stack', role: 'status' },
+        h('p', null, 'Si existe una cuenta con ese dato, te enviamos un correo con el enlace para cambiar la contraseña (vale 1 hora). Revisa también el spam.'),
+        h('a', { class: 'btn primary', href: '#/login' }, 'Volver al inicio de sesión')));
+    } catch (ex) { err.textContent = ex.message; btn.disabled = false; captcha = null; pre = prepare(); }
+  } }, h('label', { class: 'field' }, h('span', null, 'Correo electrónico o usuario'), who), hp, err, btn);
+  root.replaceChildren(h('div', { class: 'login' }, h('div', { class: 'card' },
+    h('div', { class: 'brand' }, LOGO(), 'Yomikaze'),
+    h('h1', { class: 'auth-heading' }, 'Recuperar contraseña'),
+    h('p', { class: 'muted small' }, 'Escribe el correo con el que te registraste y te enviaremos un enlace para elegir una nueva contraseña.'),
+    form, h('div', { class: 'auth-links' }, h('a', { href: '#/login' }, 'Volver'), h('a', { href: '#/' }, 'Volver a la portada')))));
 }

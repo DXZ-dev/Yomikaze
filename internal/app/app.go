@@ -56,6 +56,7 @@ func New(cfg config.Config, db *sql.DB, reg *source.Registry, log *slog.Logger) 
 	}
 	a.dl = newDownloader(a)
 	a.EnsureAdmins()
+	a.FixAdultGenres()
 	return a, nil
 }
 

@@ -113,12 +113,26 @@ fun HomeScreen(nav: NavHostController) {
         }
 
         // ---- fuente principal: lo descargado en el servidor ----
+        // Lo descargado en el servidor, separado: normal (por géneros) y +18 aparte (solo si lo tienes activado)
+        val srvItems = (srv.state as? Ui.Ok)?.v ?: emptyList()
+        val srvNormal = srvItems.filter { !it.manga.adult }
+        val srvAdult = srvItems.filter { it.manga.adult }
         item { SectionTitle("En tu servidor", "Ver todo") { nav.go("explore") } }
         item {
-            srv.Show(loading = { Box(Modifier.fillMaxWidth().height(120.dp), Alignment.Center) { CircularProgressIndicator() } }) { items ->
-                if (items.isEmpty()) Text("Aún no hay mangas descargados en el servidor.", Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                else Row2(items.map { it.manga }) { m -> Poster(m, Modifier.width(128.dp), badge = "${items.first { it.manga.id == m.id }.chapters.size} cap.") { nav.navigate("manga/${m.id}") } }
+            srv.Show(loading = { Box(Modifier.fillMaxWidth().height(120.dp), Alignment.Center) { CircularProgressIndicator() } }) { _ ->
+                if (srvNormal.isEmpty()) Text("Aún no hay mangas descargados en el servidor.", Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else Row2(srvNormal.map { it.manga }) { m -> Poster(m, Modifier.width(128.dp), badge = "${srvNormal.first { it.manga.id == m.id }.chapters.size} cap.") { nav.navigate("manga/${m.id}") } }
             }
+        }
+        // secciones por género dentro del servidor (los 3 géneros con más mangas)
+        srvNormal.flatMap { d -> d.manga.genres.map { key(it) } }.groupingBy { it }.eachCount().entries.filter { it.value >= 2 }.sortedByDescending { it.value }.take(3).forEach { (g, _) ->
+            val row = srvNormal.filter { d -> d.manga.genres.any { key(it) == g } }
+            item(key = "srv-g-$g") { SectionTitle("${title(g)} · en tu servidor") }
+            item(key = "srv-r-$g") { Row2(row.map { it.manga }) { m -> Poster(m, Modifier.width(128.dp), badge = "${row.first { it.manga.id == m.id }.chapters.size} cap.") { nav.navigate("manga/${m.id}") } } }
+        }
+        if (srvAdult.isNotEmpty()) {
+            item(key = "srv-adult") { SectionTitle("+18 · en tu servidor") }
+            item(key = "srv-adult-r") { Row2(srvAdult.map { it.manga }) { m -> Poster(m, Modifier.width(128.dp), badge = "+18") { nav.navigate("manga/${m.id}") } } }
         }
 
         // ---- filas por género según tu perfil ----

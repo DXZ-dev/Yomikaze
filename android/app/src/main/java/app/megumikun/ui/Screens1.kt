@@ -61,6 +61,7 @@ fun LoginScreen(onChangeServer: () -> Unit, done: () -> Unit) {
     var u by remember { mutableStateOf("") }; var p by remember { mutableStateOf("") }; var p2 by remember { mutableStateOf("") }
     var lang by remember { mutableStateOf("") }; var langOpen by remember { mutableStateOf(false) }
     var showPw by remember { mutableStateOf(false) }
+    var forgotOpen by remember { mutableStateOf(false) }; var forgotWho by remember { mutableStateOf("") }; var forgotMsg by remember { mutableStateOf<String?>(null) }; var forgotBusy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }; var netFail by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }; var sent by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -69,6 +70,14 @@ fun LoginScreen(onChangeServer: () -> Unit, done: () -> Unit) {
     LaunchedEffect(Unit) { runCatching { verify = net.get<StatusResp>("/status").emailVerification } }
     LaunchedEffect(register) { if (register && human == null && !humanBusy) { humanBusy = true; human = try { net.solveCaptcha() } catch (e: Exception) { null }; humanBusy = false } }
     val langs = listOf("en" to "English", "es" to "Español (España)", "es-la" to "Español (Latam)", "pt-br" to "Português (BR)", "pt" to "Português", "fr" to "Français", "de" to "Deutsch", "it" to "Italiano", "ru" to "Русский", "id" to "Indonesia", "ja" to "日本語", "ko" to "한국어", "zh" to "中文 (简)", "zh-hk" to "中文 (繁)", "tr" to "Türkçe", "pl" to "Polski", "ar" to "العربية")
+    if (forgotOpen) AlertDialog(onDismissRequest = { forgotOpen = false }, title = { Text("Recuperar contraseña") },
+        text = { Column {
+            Text("Escribe tu correo (o usuario) y te enviaremos un enlace para elegir una contraseña nueva.", style = MaterialTheme.typography.bodyMedium)
+            OutlinedTextField(forgotWho, { forgotWho = it }, singleLine = true, label = { Text("Correo o usuario") }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+            forgotMsg?.let { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall) }
+        } },
+        confirmButton = { TextButton(enabled = !forgotBusy && forgotWho.isNotBlank(), onClick = { forgotBusy = true; scope.launch { forgotMsg = try { net.forgotPassword(forgotWho); "Si existe una cuenta con ese dato, te enviamos un correo (vale 1 hora). Revisa también el spam." } catch (e: ApiError) { e.message }; forgotBusy = false } }) { Text(if (forgotBusy) "Enviando…" else "Enviar enlace") } },
+        dismissButton = { TextButton(onClick = { forgotOpen = false }) { Text("Cerrar") } })
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ink, Pink.copy(alpha = .18f), Ink)))) {
         Column(Modifier.align(Alignment.Center).padding(28.dp).fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
             if (sent) {
@@ -116,6 +125,7 @@ fun LoginScreen(onChangeServer: () -> Unit, done: () -> Unit) {
             }, enabled = !busy && u.isNotBlank() && p.isNotBlank(), modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) {
                 Text(if (busy) "Enviando…" else if (register) "Enviar solicitud" else "Entrar")
             }
+            if (!register) TextButton(onClick = { forgotOpen = true; forgotMsg = null }) { Text("¿Olvidaste tu contraseña?") }
             TextButton(onClick = { register = !register; err = null }) { Text(if (register) "Ya tengo cuenta" else "Registrarme") }
             // solo si el servidor no responde: evita quedarse atrapado con una dirección equivocada
             if (netFail) TextButton(onClick = onChangeServer) { Text("No hay conexión · revisar dirección del servidor") }

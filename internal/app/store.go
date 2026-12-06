@@ -24,6 +24,9 @@ func (a *App) UpsertManga(src string, m source.Manga) (int64, error) {
 	if s, ok := a.Sources.Get(src); ok && s.Info().Adult {
 		adult = true
 	}
+	if adultGenre(m.Genres) {
+		adult = true
+	}
 	genres, _ := json.Marshal(m.Genres)
 	if m.Genres == nil {
 		genres = []byte("[]")
@@ -371,4 +374,20 @@ ORDER BY p.updated_at DESC LIMIT ?`, userID, boolInt(allowAdult), limit)
 		out = append(out, h)
 	}
 	return out, rows.Err()
+}
+
+// adultGenre marks explicitly sexual genres as +18 even when the source itself is not flagged adult.
+func adultGenre(genres []string) bool {
+	for _, g := range genres {
+		switch strings.ToLower(strings.TrimSpace(g)) {
+		case "hentai", "smut", "erotica", "adult", "pornographic", "sexual violence", "ecchi +18", "mature +18", "yaoi +18", "doujinshi +18":
+			return true
+		}
+	}
+	return false
+}
+
+// FixAdultGenres flags already stored manga whose genres are explicitly adult.
+func (a *App) FixAdultGenres() {
+	_, _ = a.DB.Exec(`UPDATE manga SET adult=1 WHERE adult=0 AND (lower(genres) LIKE '%"hentai"%' OR lower(genres) LIKE '%"smut"%' OR lower(genres) LIKE '%"erotica"%' OR lower(genres) LIKE '%"adult"%' OR lower(genres) LIKE '%"pornographic"%' OR lower(genres) LIKE '%"sexual violence"%')`)
 }

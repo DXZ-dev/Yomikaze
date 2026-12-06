@@ -125,6 +125,14 @@ class Net(private val ctx: Context) {
         }
         @Suppress("UNREACHABLE_CODE") token to "0"
     }
+    /** Pide el correo para restablecer la contraseña (respuesta siempre igual por seguridad). */
+    suspend fun forgotPassword(identifier: String) {
+        val cap = solveCaptcha()
+        call("POST", "/password/forgot", buildJsonObject {
+            put("identifier", identifier.trim()); put("website", "")
+            put("captcha", buildJsonObject { put("token", cap.first); put("nonce", cap.second) })
+        })
+    }
     suspend fun resendVerification(user: String, pass: String) { call("POST", "/register/resend", buildJsonObject { put("username", user); put("password", pass) }) }
     suspend fun me(): MeResp? = try { get<MeResp>("/me") } catch (e: ApiError) { if (e.status == 401) null else throw e }
     suspend fun logout() { runCatching { call("POST", "/logout", null) }; cookies.clear(); app.megumikun.ui.ApiCache.clear() }

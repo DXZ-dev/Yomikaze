@@ -141,3 +141,36 @@ func TestVerifyMailIsMultipart(t *testing.T) {
 		t.Fatalf("partes: %s", kinds)
 	}
 }
+
+func TestPasswordReset(t *testing.T) {
+	a, _ := newTestApp(t)
+	tok, _ := a.RequestVerifiedAccount("ana", "password123", "es", "ana@example.com")
+	if _, _, _, ok := a.RequestPasswordReset("ana@example.com"); ok {
+		t.Fatal("una cuenta sin verificar no debe poder restablecer")
+	}
+	if err := a.VerifyEmail(tok); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, ok := a.RequestPasswordReset("nadie@example.com"); ok {
+		t.Fatal("cuenta inexistente")
+	}
+	_, user, rt, ok := a.RequestPasswordReset("ANA@example.com")
+	if !ok || user != "ana" {
+		t.Fatalf("debe emitir token: %v %q", ok, user)
+	}
+	if err := a.ResetPassword(rt, "corto"); err == nil {
+		t.Fatal("contraseña corta aceptada")
+	}
+	if err := a.ResetPassword(rt, "nuevaClave123"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Authenticate("ana", "password123"); err == nil {
+		t.Fatal("la contraseña vieja no debe servir")
+	}
+	if _, err := a.Authenticate("ana", "nuevaClave123"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ResetPassword(rt, "otraClave12345"); !errors.Is(err, ErrBadToken) {
+		t.Fatal("el token no debe reutilizarse")
+	}
+}

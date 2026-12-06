@@ -139,6 +139,14 @@ CREATE TABLE email_tokens(
   expires_at INTEGER NOT NULL
 );
 `,
+	// 6: password-reset links.
+	`
+CREATE TABLE password_tokens(
+  token_hash TEXT PRIMARY KEY,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL
+);
+`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it.
