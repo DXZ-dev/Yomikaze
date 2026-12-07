@@ -85,7 +85,7 @@ func (a *App) scanManga(rows interface{ Scan(...any) error }) (*Manga, error) {
 	if m.Genres == nil {
 		m.Genres = []string{}
 	}
-	if m.CoverRef != "" || m.Source == "local" {
+	if m.CoverRef != "-" || m.Source == "local" {
 		m.Cover = fmt.Sprintf("/api/manga/%d/cover", m.ID)
 	}
 	if s, ok := a.Sources.Get(m.Source); ok {
@@ -111,7 +111,7 @@ func (a *App) StoreListing(userID int64, src string, items []source.Manga, langs
 	out := make([]*Manga, 0, len(items))
 	seen := map[int64]bool{}
 	for _, it := range items {
-		id, err := a.UpsertManga(src, it)
+		id, err := a.listingMangaID(src, it)
 		if err != nil || seen[id] {
 			continue
 		}
@@ -123,6 +123,32 @@ func (a *App) StoreListing(userID int64, src string, items []source.Manga, langs
 		out = append(out, m)
 	}
 	return out, nil
+}
+
+// Cached source listings often repeat identical metadata. Resolve unchanged rows
+// with a read so concurrent readers do not all queue for SQLite's writer.
+func (a *App) listingMangaID(src string, m source.Manga) (int64, error) {
+	adult := m.Adult || adultGenre(m.Genres)
+	if provider, ok := a.Sources.Get(src); ok && provider.Info().Adult {
+		adult = true
+	}
+	genres := ""
+	if len(m.Genres) > 0 {
+		data, _ := json.Marshal(m.Genres)
+		genres = string(data)
+	}
+	var id int64
+	err := a.DB.QueryRow(`SELECT id FROM manga WHERE source=? AND ref=? AND title=? AND adult=?
+      AND (?='' OR cover_ref=?) AND (?='' OR description=?) AND (?='' OR author=?) AND (?='' OR artist=?)
+      AND (?='' OR status=?) AND (?='' OR genres=?)`, src, m.Ref, strings.TrimSpace(m.Title), boolInt(adult),
+		m.Cover, m.Cover, m.Description, m.Description, m.Author, m.Author, m.Artist, m.Artist, m.Status, m.Status, genres, genres).Scan(&id)
+	if err == nil {
+		return id, nil
+	}
+	if err != sql.ErrNoRows {
+		return 0, err
+	}
+	return a.UpsertManga(src, m)
 }
 
 // EnsureDetails refreshes details from the source when they are missing or
@@ -151,11 +177,19 @@ func (a *App) EnsureDetails(ctx context.Context, m *Manga, force bool) error {
 	}
 	a.clearDown(m.Source)
 	d.Ref = m.Ref
+	if strings.TrimSpace(d.Title) == "" { // algunas fuentes no devuelven el título al pedir los detalles
+		d.Title = m.Title
+	}
 	if _, err := a.UpsertManga(m.Source, d); err != nil {
 		return err
 	}
 	_, err = a.DB.Exec(`UPDATE manga SET details_at=? WHERE id=?`, time.Now().Unix(), m.ID)
-	m.DetailsAt = time.Now().Unix()
+	if err == nil {
+		m.DetailsAt = time.Now().Unix()
+		if d.Cover != "" {
+			m.CoverRef = d.Cover
+		}
+	}
 	return err
 }
 
@@ -331,6 +365,20 @@ AND manga_id=(SELECT manga_id FROM chapters WHERE id=?)`, userID, chapterID)
 	return err
 }
 
+// RememberReaderFallback ties two exact copies of a chapter in this user's history.
+func (a *App) RememberReaderFallback(userID, originID, backupID int64) error {
+	_, err := a.DB.Exec(`
+INSERT OR IGNORE INTO reader_fallback(user_id,origin_id,backup_id)
+SELECT ?, origin.id, backup.id
+FROM chapters origin JOIN manga om ON om.id=origin.manga_id
+JOIN chapters backup ON backup.id=? JOIN manga bm ON bm.id=backup.manga_id
+WHERE origin.id=? AND om.source<>bm.source AND origin.number=backup.number
+  AND lower(trim(om.title))=lower(trim(bm.title))
+  AND (trim(om.author)='' OR trim(bm.author)='' OR lower(trim(om.author))=lower(trim(bm.author)))
+`, userID, backupID, originID)
+	return err
+}
+
 // SetRead marks chapters read/unread in bulk (explicit toggle, may unset).
 func (a *App) SetRead(userID int64, chapterIDs []int64, read bool) error {
 	tx, err := a.DB.Begin()
@@ -363,11 +411,26 @@ type HistoryItem struct {
 }
 
 func (a *App) History(userID int64, allowAdult bool, limit int) ([]HistoryItem, error) {
-	rows, err := a.DB.Query(`SELECT m.id,m.title,m.cover_ref,m.source,m.adult,c.id,c.title,c.number,p.page,p.read,p.updated_at
-FROM progress p JOIN chapters c ON c.id=p.chapter_id JOIN manga m ON m.id=c.manga_id
-WHERE p.user_id=? AND (?=1 OR m.adult=0)
-  AND p.updated_at=(SELECT MAX(p2.updated_at) FROM progress p2 JOIN chapters c2 ON c2.id=p2.chapter_id WHERE p2.user_id=p.user_id AND c2.manga_id=m.id)
-ORDER BY p.updated_at DESC LIMIT ?`, userID, boolInt(allowAdult), limit)
+	rows, err := a.DB.Query(`
+WITH visible AS (
+ SELECT p.user_id,p.chapter_id,p.page,p.read,p.updated_at,m.id,m.title,m.cover_ref,m.source,m.adult,c.title AS chapter_title,c.number
+ FROM progress p JOIN chapters c ON c.id=p.chapter_id JOIN manga m ON m.id=c.manga_id
+ WHERE p.user_id=? AND (?=1 OR m.adult=0)
+), latest AS (
+ SELECT v.*, row_number() OVER(PARTITION BY v.id ORDER BY v.updated_at DESC,v.chapter_id DESC) AS rank
+ FROM visible v
+)
+SELECT id,title,cover_ref,source,adult,chapter_id,chapter_title,number,page,read,updated_at
+FROM latest v WHERE rank=1
+ AND NOT EXISTS (
+   SELECT 1 FROM reader_fallback f JOIN visible backup ON backup.chapter_id=f.backup_id
+   WHERE f.user_id=v.user_id AND f.origin_id=v.chapter_id AND backup.updated_at>=v.updated_at
+ ) AND NOT EXISTS (
+   SELECT 1 FROM reader_fallback f JOIN visible origin ON origin.chapter_id=f.origin_id
+   WHERE f.user_id=v.user_id AND f.backup_id=v.chapter_id AND origin.updated_at>v.updated_at
+ )
+ORDER BY updated_at DESC,chapter_id DESC LIMIT ?
+`, userID, boolInt(allowAdult), limit)
 	if err != nil {
 		return nil, err
 	}

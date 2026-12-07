@@ -20,10 +20,17 @@ export async function view(box) {
   const badges = h('section', { class: 'card stack' }, h('h2', { style: { margin: 0 } }, 'Logros · ' + s.badges.filter((b) => b.done).length + '/' + s.badges.length),
     h('div', { class: 'badges' }, s.badges.map((b) => h('div', { class: 'badge' + (b.done ? ' on' : ''), title: b.desc },
       h('span', { class: 'bi' }, b.done ? b.icon : '🔒'), h('b', null, b.name), h('span', { class: 'muted small' }, b.done ? b.desc : b.have + ' / ' + b.target)))));
+  let ach = null;
+  try { ach = (await get('/me/xp')).achievements; } catch { /* se queda con las insignias de siempre */ }
+  const trophies = ach && ach.length ? h('section', { class: 'card stack' },
+    h('h2', { style: { margin: 0 } }, 'Logros · ' + ach.filter((a) => a.done).length + '/' + ach.length),
+    ...[...new Set(ach.map((a) => a.group))].map((g) => h('div', { class: 'stack' }, h('b', { class: 'muted small' }, g),
+      h('div', { class: 'badges' }, ach.filter((a) => a.group === g).map((a) => h('div', { class: 'badge' + (a.done ? ' on' : ''), title: a.desc },
+        h('span', { class: 'bi' }, a.done ? a.icon : '🔒'), h('b', null, a.name), h('span', { class: 'muted small' }, a.done ? a.desc : a.have + ' / ' + a.goal))))))) : null;
   box.replaceChildren(h('h1', null, 'Mis estadísticas'), level,
     h('div', { class: 'stiles' }, tile(s.chaptersRead, 'capítulos leídos'), tile(s.seriesRead, 'series leídas'), tile(s.week, 'esta semana'), tile(s.month, 'en 30 días'),
       tile(s.streak + ' 🔥', 'días seguidos'), tile(s.bestStreak, 'mejor racha')),
-    badges,
+    trophies || badges,
     h('section', { class: 'card stack' }, h('h2', { style: { margin: 0 } }, 'Últimos 30 días'), bars),
     h('div', { class: 'grid2' }, rank('Géneros favoritos', s.genres), rank('Fuentes más leídas', s.sources)));
 }

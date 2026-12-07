@@ -82,6 +82,18 @@ type AdminStats struct {
 	Active7d      int            `json:"active7d"`
 	TopSources    []AdminCount   `json:"topSources"`
 	SignupsPerDay []AdminCount   `json:"signupsPerDay"`
+	TopSeries     []AdminCount   `json:"topSeries"`    // series más leídas en 30 días
+	ReadsPerDay   []AdminCount   `json:"readsPerDay"`  // capítulos leídos por día (14 días)
+	SourceHealth  []SourceStat   `json:"sourceHealth"` // fuentes en uso con su estado y latencia
+	Crashes       int            `json:"crashes"`
+}
+
+type SourceStat struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Ms     int64  `json:"ms"`
+	Fails  int    `json:"fails"`
+	Titles int    `json:"titles"`
 }
 
 type AdminCount struct {
@@ -90,7 +102,8 @@ type AdminCount struct {
 }
 
 func (a *App) AdminStats() AdminStats {
-	st := AdminStats{Users: map[string]int{}, TopSources: []AdminCount{}, SignupsPerDay: []AdminCount{}}
+	st := AdminStats{Users: map[string]int{}, TopSources: []AdminCount{}, SignupsPerDay: []AdminCount{}, TopSeries: []AdminCount{}, ReadsPerDay: []AdminCount{}, SourceHealth: []SourceStat{}}
+	defer a.fillUsageStats(&st)
 	one := func(dst *int, q string, args ...any) { _ = a.DB.QueryRow(q, args...).Scan(dst) }
 	if rows, err := a.DB.Query(`SELECT role,COUNT(*) FROM users GROUP BY role`); err == nil {
 		for rows.Next() {

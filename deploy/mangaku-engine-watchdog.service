@@ -1,0 +1,8 @@
+[Unit]
+Description=Check and recover the Mangakun source engine
+After=mangaku-engine.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/mangaku-engine-watchdog
+TimeoutStartSec=120

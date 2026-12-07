@@ -58,6 +58,22 @@ func main() {
 		case "version":
 			fmt.Println(version)
 			return
+		case "audit-covers", "repair-covers":
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			repairFile := ""
+			if args[0] == "repair-covers" {
+				if len(args) != 2 {
+					log.Error("repair-covers requires a candidate file")
+					os.Exit(2)
+				}
+				repairFile = args[1]
+			}
+			if err := auditCovers(ctx, cfg, log, repairFile); err != nil {
+				log.Error("cover audit failed", "error", err)
+				os.Exit(1)
+			}
+			return
 		case "healthcheck":
 			if err := healthcheck(cfg.Addr); err != nil {
 				fmt.Fprintln(os.Stderr, "unhealthy:", err)
@@ -84,6 +100,22 @@ func main() {
 				fmt.Fprintln(os.Stderr, "error:", err)
 				os.Exit(1)
 			}
+			return
+		case "migrate-engine": // reescribe las referencias de Suwayomi por las del motor propio (una sola vez)
+			dry := len(args) > 1 && args[1] == "--dry-run"
+			d, err := db.Open(filepath.Join(cfg.DataDir, "mangaku.db"))
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "error:", err)
+				os.Exit(1)
+			}
+			a := &app.App{Cfg: cfg, DB: d}
+			m, c, err := a.MigrateToEngine(context.Background(), cfg.SuwayomiURL, cfg.SuwayomiAuth, dry)
+			d.Close()
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "error:", err)
+				os.Exit(1)
+			}
+			fmt.Printf("obras: %d, capítulos: %d (simulación: %v)\n", m, c, dry)
 			return
 		case "passwd":
 			if len(args) != 3 {
@@ -134,7 +166,13 @@ func bridgeLoop(ctx context.Context, cfg config.Config, reg *source.Registry, lo
 	last := -1
 	for {
 		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		srcs, err := source.DiscoverSuwayomi(cctx, cfg.SuwayomiURL, cfg.SuwayomiAuth)
+		var srcs []source.Source
+		var err error
+		if cfg.EngineURL != "" { // motor propio: sustituye al puente Suwayomi con los mismos ids
+			srcs, err = source.DiscoverEngine(cctx, cfg.EngineURL)
+		} else {
+			srcs, err = source.DiscoverSuwayomi(cctx, cfg.SuwayomiURL, cfg.SuwayomiAuth)
+		}
 		cancel()
 		wait := 10 * time.Minute
 		if err != nil {
@@ -191,7 +229,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 
 	ctxB, stopB := context.WithCancel(context.Background())
 	defer stopB()
-	if cfg.SuwayomiURL != "" {
+	if cfg.SuwayomiURL != "" || cfg.EngineURL != "" {
 		go bridgeLoop(ctxB, cfg, reg, log)
 	}
 

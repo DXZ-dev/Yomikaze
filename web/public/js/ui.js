@@ -136,17 +136,33 @@ export function chapterLabel(c) {
   return c.title && c.title !== base ? (base ? base + ' — ' : '') + c.title : base || 'Capítulo';
 }
 
-export function cover(m, cls = '') {
-  const placeholder = () => h('div', { class: 'ph cover-placeholder' }, m.title);
+export function cover(m, cls = '', { thumbnail = false, eager = false } = {}) {
+  const placeholder = () => h('div', { class: 'ph cover-placeholder', 'aria-hidden': 'true' });
   if (!m.cover) return placeholder();
-  const img = h('img', { src: m.cover, alt: m.title, loading: 'lazy', decoding: 'async', class: cls });
-  img.addEventListener('error', () => img.replaceWith(placeholder()), { once: true });
+  const imageURL = new URL(m.cover, location.href);
+  if (thumbnail && imageURL.origin === location.origin && imageURL.pathname.startsWith('/api/')) {
+    imageURL.searchParams.set('thumb', '1');
+  }
+  const img = h('img', { src: imageURL.href, alt: m.title, loading: eager ? 'eager' : 'lazy',
+    decoding: 'async', fetchPriority: eager ? 'high' : 'auto', class: cls });
+  let retried = false;
+  img.addEventListener('error', () => {
+    if (retried || !navigator.onLine) {
+      img.replaceWith(placeholder());
+      return;
+    }
+    retried = true;
+    img.alt = '';
+    const url = new URL(imageURL);
+    url.searchParams.set('retry', '1');
+    setTimeout(() => { if (img.isConnected) img.src = url.href; }, 2000);
+  });
   return img;
 }
 
-export function mangaCard(m, { href } = {}) {
+export function mangaCard(m, { href, eager } = {}) {
   return h('a', { class: 'mcard' + (m.inLibrary ? ' in-lib' : ''), href: href || `#/manga/${m.id}`, title: m.title },
-    cover(m),
+    cover(m, "", { thumbnail: true, eager }),
     h('div', { class: 'tl' }, m.unread > 0 && m.inLibrary && h('span', { class: 'badge' }, m.unread)),
     h('div', { class: 'tr' },
       m.adult && h('span', { class: 'badge adult' }, '+18'),

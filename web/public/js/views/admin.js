@@ -70,6 +70,13 @@ export async function view(box) {
         h('section', { class: 'card stack' }, h('h2', { style: { margin: 0 } }, 'Altas (30 días)'),
           st.signupsPerDay.length ? h('div', { class: 'sbars', role: 'img', 'aria-label': 'Altas de usuarios por día' }, st.signupsPerDay.map((d) => h('div', { class: 'sbar', title: `${d.name}: ${d.n}` }, h('i', { class: 'on', style: { height: Math.max(8, (d.n / max) * 100) + '%' } })))) : h('p', { class: 'muted small' }, 'Sin altas en 30 días.')),
         h('section', { class: 'card stack' }, h('h2', { style: { margin: 0 } }, 'Fuentes con más obras'), rank(st.topSources))),
+      h('div', { class: 'grid2' },
+        h('section', { class: 'card stack' }, h('h2', { style: { margin: 0 } }, 'Series más leídas (30 días)'), rank(st.topSeries || [])),
+        h('section', { class: 'card stack' }, h('h2', { style: { margin: 0 } }, 'Capítulos leídos por día'),
+          (st.readsPerDay || []).length ? h('div', { class: 'sbars', role: 'img', 'aria-label': 'Capítulos leídos por día' }, st.readsPerDay.map((d) => h('div', { class: 'sbar', title: `${d.name}: ${d.n}` }, h('i', { class: 'on', style: { height: Math.max(6, (d.n / Math.max(1, ...st.readsPerDay.map((x) => x.n))) * 100) + '%' } })))) : h('p', { class: 'muted small' }, 'Sin lecturas recientes.'))),
+      h('section', { class: 'card stack' }, h('h2', { style: { margin: 0 } }, 'Salud de las fuentes' + (st.crashes ? ` · ${st.crashes} cierre(s) inesperado(s)` : '')),
+        (st.sourceHealth || []).length ? h('table', { class: 'users' }, h('tr', null, ['Fuente', 'Estado', 'Latencia', 'Fallos', 'Obras'].map((t) => h('th', null, t))),
+          ...st.sourceHealth.map((f) => h('tr', null, h('td', null, f.name), h('td', null, ({ ok: '🟢 bien', slow: '🟡 lenta', down: '🔴 caída', unknown: '⚪ sin probar' })[f.status] || f.status), h('td', null, f.ms ? f.ms + ' ms' : '—'), h('td', null, String(f.fails || 0)), h('td', null, String(f.titles))))) : h('p', { class: 'muted small' }, 'Sin datos de fuentes.')),
       h('div', { class: 'row wrap' },
         h('button', { class: 'btn', onClick: () => act(() => post('/library/refresh'), 'Buscando capítulos nuevos…') }, icon('refresh'), 'Buscar capítulos nuevos'),
         h('button', { class: 'btn', onClick: reload }, 'Actualizar datos')));
@@ -154,7 +161,7 @@ export async function view(box) {
     const wrap = h('div', { class: 'stack' },
       h('p', { class: 'muted small' }, `${sources.length - down} de ${sources.length} responden. Las fuentes caídas se ocultan de Explorar y se reintentan solas (1, 2, 5, 10 y 30 min).`),
       h('div', { class: 'row wrap' }, q, selF('st', [['problem', 'Con problemas'], ['', 'Todas'], ['ok', 'Activas'], ['slow', 'Lentas'], ['down', 'Caídas']]),
-        selF('kind', [['', 'Todos los tipos'], ['bridge', 'Suwayomi'], ['api', 'API'], ['scraper', 'Scraper'], ['local', 'Local']]), count), tbl, more);
+        selF('kind', [['', 'Todos los tipos'], ['bridge', 'Extensión'], ['api', 'API'], ['scraper', 'Scraper'], ['local', 'Local']]), count), tbl, more);
     drawRows();
     return wrap;
   }

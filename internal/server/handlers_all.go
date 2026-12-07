@@ -19,8 +19,7 @@ const (
 	allMaxSearch = 24 // sources queried for a search
 )
 
-// exploreAll merges popular/latest/search results of every source that matches
-// the reader's language (and zone), so one screen shows "everything".
+// exploreAll combines stored catalog matches with bounded live source queries.
 func (s *Server) exploreAll(w http.ResponseWriter, r *http.Request, u *app.User) {
 	kind := r.PathValue("kind")
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
@@ -28,14 +27,24 @@ func (s *Server) exploreAll(w http.ResponseWriter, r *http.Request, u *app.User)
 		s.fail(w, 404, "listado desconocido")
 		return
 	}
-	if kind == "search" && q == "" {
-		s.fail(w, 400, "falta el texto de búsqueda")
+	if kind == "search" && (q == "" || len(q) > 240) {
+		s.fail(w, 400, "escribe un título de hasta 240 caracteres")
 		return
 	}
 	p := s.app.GetPrefs(u.ID)
 	zone := r.URL.Query().Get("zone") // "", normal, adult
 	page := atoiDef(r.URL.Query().Get("page"), 1)
 	want := p.ContentLang()
+	langs := s.langs(p)
+	var catalog []*app.Manga
+	if kind == "search" && page == 1 {
+		var exact bool
+		catalog, exact = s.catalogMatches(r.Context(), u.ID, q, langs, zone, p.Adult())
+		if exact {
+			s.listingJSON(w, r, map[string]any{"items": catalog, "hasNext": false})
+			return
+		}
+	}
 
 	var cands []source.Source
 	for _, src := range s.app.Sources.List() {
@@ -81,7 +90,6 @@ func (s *Server) exploreAll(w http.ResponseWriter, r *http.Request, u *app.User)
 		cands = cands[:limit]
 	}
 
-	langs := s.langs(p)
 	base := source.WithLangs(source.WithAdult(r.Context(), p.Adult()), langs)
 	budget := 3 * time.Second
 	if kind == "search" {
@@ -124,7 +132,10 @@ func (s *Server) exploreAll(w http.ResponseWriter, r *http.Request, u *app.User)
 
 	// Round-robin merge so no single source floods the page; drop duplicate titles.
 	seen := map[string]bool{}
-	out := []*app.Manga{}
+	out := append([]*app.Manga{}, catalog...)
+	for _, m := range out {
+		seen[normSearch(m.Title)] = true
+	}
 	var failed []string
 	next := false
 	for _, r := range results {
@@ -145,7 +156,7 @@ func (s *Server) exploreAll(w http.ResponseWriter, r *http.Request, u *app.User)
 			if m.Adult && !p.Adult() {
 				continue
 			}
-			key := strings.Join(strings.Fields(strings.ToLower(m.Title)), " ")
+			key := normSearch(m.Title)
 			if seen[key] {
 				continue
 			}
@@ -168,4 +179,96 @@ func (s *Server) exploreAll(w http.ResponseWriter, r *http.Request, u *app.User)
 		sort.SliceStable(out, func(a, b int) bool { return sc[out[a]] > sc[out[b]] })
 	}
 	s.listingJSON(w, r, map[string]any{"items": out, "hasNext": next, "failed": failed, "sources": len(cands)})
+}
+
+// catalogMatches scans saved titles from every enabled source, including sources
+// temporarily unavailable for live requests. Load user-specific metadata only for
+// the best matches and never infer adult permissions from the zone filter.
+func (s *Server) catalogMatches(ctx context.Context, uid int64, query string, langs []string, zone string, adult bool) ([]*app.Manga, bool) {
+	q := normSearch(query)
+	if q == "" {
+		return nil, false
+	}
+	compact := strings.ReplaceAll(q, " ", "")
+	const eligible = " FROM manga WHERE (NOT adult OR ?) AND (? <> 'normal' OR NOT adult) AND (? <> 'adult' OR adult)"
+	const projection = "SELECT id, title, source, adult"
+	exact, err := s.app.DB.QueryContext(ctx, projection+eligible+" AND title = ? COLLATE NOCASE", adult, zone, zone, query)
+	if err == nil {
+		for exact.Next() {
+			var id int64
+			var title, sourceID string
+			var isAdult bool
+			if exact.Scan(&id, &title, &sourceID, &isAdult) != nil {
+				continue
+			}
+			src, ok := s.app.Sources.Get(sourceID)
+			if !ok || src.Info().Adult && (!adult || zone == "normal") {
+				continue
+			}
+			exact.Close()
+			m, err := s.app.GetManga(uid, id, langs)
+			if err == nil && m != nil && (adult || !m.Adult) {
+				return []*app.Manga{m}, true
+			}
+			break
+		}
+		exact.Close()
+	}
+	rows, err := s.app.DB.QueryContext(ctx, projection+eligible, adult, zone, zone)
+	if err != nil {
+		return nil, false
+	}
+	defer rows.Close()
+	type hit struct {
+		id            int64
+		title, source string
+		exact         bool
+	}
+	hits := []hit{}
+	for rows.Next() {
+		var v hit
+		var isAdult bool
+		if rows.Scan(&v.id, &v.title, &v.source, &isAdult) != nil {
+			continue
+		}
+		normalized := normSearch(v.title)
+		if !strings.Contains(strings.ReplaceAll(normalized, " ", ""), compact) {
+			continue
+		}
+		src, ok := s.app.Sources.Get(v.source)
+		if !ok || src.Info().Adult && (!adult || zone == "normal") || zone == "adult" && !isAdult {
+			continue
+		}
+		v.exact = normalized == q
+		hits = append(hits, v)
+	}
+	rows.Close()
+	sort.SliceStable(hits, func(i, j int) bool {
+		if hits[i].exact != hits[j].exact {
+			return hits[i].exact
+		}
+		if len(hits[i].title) != len(hits[j].title) {
+			return len(hits[i].title) < len(hits[j].title)
+		}
+		return hits[i].id < hits[j].id
+	})
+	var out []*app.Manga
+	seen := make(map[string]bool)
+	foundExact := false
+	for _, v := range hits {
+		if len(out) >= 40 || ctx.Err() != nil {
+			break
+		}
+		key := normSearch(v.title)
+		if seen[key] {
+			continue
+		}
+		m, err := s.app.GetManga(uid, v.id, langs)
+		if err == nil && m != nil && (adult || !m.Adult) {
+			seen[key] = true
+			foundExact = foundExact || v.exact
+			out = append(out, m)
+		}
+	}
+	return out, foundExact
 }

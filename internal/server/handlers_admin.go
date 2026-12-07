@@ -66,5 +66,28 @@ func (s *Server) visit(w http.ResponseWriter, r *http.Request, u *app.User) {
 
 // GET /api/me/xp — nivel, XP y rango del usuario.
 func (s *Server) myXP(w http.ResponseWriter, r *http.Request, u *app.User) {
-	s.json(w, 200, s.app.UserXP(u.ID))
+	x := s.app.UserXP(u.ID)
+	s.json(w, 200, struct {
+		app.XP
+		Achievements []app.Achievement `json:"achievements"`
+	}{x, s.app.Achievements(u.ID, x)})
+}
+
+// PUT /api/me/mailnotify — activa o desactiva el resumen por correo de capítulos nuevos.
+func (s *Server) putMailNotify(w http.ResponseWriter, r *http.Request, u *app.User) {
+	var body struct {
+		On bool `json:"on"`
+	}
+	if !s.readJSON(w, r, &body) {
+		return
+	}
+	if body.On && !u.Verified {
+		s.fail(w, 400, "verifica tu correo para recibir avisos")
+		return
+	}
+	if err := s.app.SetMailNotify(u.ID, body.On); err != nil {
+		s.fail(w, 500, "error interno")
+		return
+	}
+	s.json(w, 200, map[string]any{"ok": true, "mailNotify": body.On})
 }

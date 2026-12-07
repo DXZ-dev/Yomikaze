@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -158,7 +159,7 @@ func (a *App) cachedMedia(ctx context.Context, srcID, ref string, cover bool) (s
 	result := a.flight.DoChan(key, func() (any, error) {
 		timeout := 60 * time.Second
 		if cover {
-			timeout = 8 * time.Second
+			timeout = 18 * time.Second
 		}
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 		defer cancel()
@@ -191,6 +192,26 @@ var extByType = map[string]string{
 	"image/webp": ".webp", "image/avif": ".avif", "image/bmp": ".bmp",
 }
 
+// hasAVIFBrand identifies AVIF when the server omits the image Content-Type.
+func hasAVIFBrand(head []byte) bool {
+	if len(head) < 16 || string(head[4:8]) != "ftyp" {
+		return false
+	}
+	size := int64(binary.BigEndian.Uint32(head[:4]))
+	if size < 16 || size > int64(len(head)) || size%4 != 0 {
+		return false
+	}
+	if brand := string(head[8:12]); brand == "avif" || brand == "avis" {
+		return true
+	}
+	for i := 16; i+4 <= int(size); i += 4 {
+		if brand := string(head[i : i+4]); brand == "avif" || brand == "avis" {
+			return true
+		}
+	}
+	return false
+}
+
 // fetchTo downloads an image from a source to dstBase+ext (atomic rename).
 func (a *App) fetchTo(ctx context.Context, srcID, ref, dstBase string) (string, error) {
 	src, err := a.source(srcID)
@@ -206,6 +227,9 @@ func (a *App) fetchTo(ctx context.Context, srcID, ref, dstBase string) (string, 
 	n, _ := io.ReadFull(img.Body, head)
 	head = head[:n]
 	ct := http.DetectContentType(head)
+	if ct == "application/octet-stream" && hasAVIFBrand(head) {
+		ct = "image/avif"
+	}
 	if !strings.HasPrefix(ct, "image/") {
 		// sniffing cannot identify some formats (avif); trust the header then
 		if h := strings.ToLower(strings.TrimSpace(strings.Split(img.ContentType, ";")[0])); strings.HasPrefix(h, "image/") && ct == "application/octet-stream" {
@@ -248,13 +272,34 @@ func (a *App) fetchTo(ctx context.Context, srcID, ref, dstBase string) (string, 
 // CoverFile returns a local cover file: persistent copy for downloaded manga,
 // otherwise the cache, otherwise fetched from the source.
 func (a *App) CoverFile(ctx context.Context, m *Manga) (string, error) {
+	p, err := a.primaryCoverFile(ctx, m)
+	if err == nil || ctx.Err() != nil {
+		return p, err
+	}
+	if cached := a.alternateCachedCover(ctx, m); cached != "" {
+		return cached, nil
+	}
+	return "", err
+}
+
+func (a *App) primaryCoverFile(ctx context.Context, m *Manga) (string, error) {
 	if p := globOne(filepath.Join(a.dlDir, "covers", fmt.Sprint(m.ID)+".*")); p != "" {
 		return p, nil
 	}
-	if m.CoverRef == "" {
-		return "", ErrNotFound
+	if m.CoverRef == "" || m.CoverRef == "-" {
+		if m.Source == "local" || a.EnsureDetails(ctx, m, false) != nil || m.CoverRef == "" || m.CoverRef == "-" {
+			return "", ErrNotFound
+		}
 	}
-	return a.cachedMedia(ctx, m.Source, m.CoverRef, true)
+	ref := m.CoverRef
+	p, err := a.cachedMedia(ctx, m.Source, ref, true)
+	if err == nil || ctx.Err() != nil || m.Source == "local" {
+		return p, err
+	}
+	if a.EnsureDetails(ctx, m, false) == nil && m.CoverRef != "" && m.CoverRef != "-" && m.CoverRef != ref {
+		return a.cachedMedia(ctx, m.Source, m.CoverRef, true)
+	}
+	return "", err
 }
 
 // saveCover keeps a permanent copy of the cover next to the downloads.

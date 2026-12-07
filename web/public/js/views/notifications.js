@@ -114,7 +114,7 @@ export async function view(box) {
     try {
       const u = await get('/updates');
       updInfo.textContent = (u.running ? 'Comprobando ahora… ' : u.lastCheck ? 'Última comprobación ' + timeAgo(u.lastCheck) + '. ' : 'Aún sin comprobar. ') +
-        (u.everyHours ? `Automática cada ${u.everyHours} h.` : 'La comprobación automática está desactivada en el servidor.');
+        (u.everyMinutes ? "Automática cada " + u.everyMinutes + " min." : u.everyHours ? `Automática cada ${u.everyHours} h.` : 'La comprobación automática está desactivada en el servidor.');
       checkBtn.disabled = u.running;
       return u;
     } catch { return null; }

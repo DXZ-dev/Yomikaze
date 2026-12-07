@@ -21,6 +21,7 @@ type Config struct {
 	SecureCookie    bool   // force the Secure flag on cookies (behind HTTPS proxy)
 	SuwayomiURL     string // optional: bridge to a Suwayomi-Server, e.g. http://127.0.0.1:4567
 	SuwayomiAuth    string // optional "user:password" when Suwayomi has basic auth
+	EngineURL       string // motor propio de extensiones (reemplaza al puente Suwayomi), e.g. http://127.0.0.1:4570
 	SMTPHost        string // optional: outgoing mail server for e-mail verification
 	SMTPPort        int
 	SMTPUser        string
@@ -36,7 +37,7 @@ func Load() Config {
 		DataDir:         get("MANGAKU_DATA", "./data"),
 		LibraryDir:      get("MANGAKU_LIBRARY", ""),
 		SourcesDir:      get("MANGAKU_SOURCES", "./sources"),
-		UpdateEvery:     time.Duration(getInt("MANGAKU_UPDATE_HOURS", 6)) * time.Hour,
+		UpdateEvery:     time.Duration(getInt("MANGAKU_UPDATE_MINUTES", getInt("MANGAKU_UPDATE_HOURS", 6)*60)) * time.Minute,
 		CacheMaxMB:      int64(getInt("MANGAKU_CACHE_MB", 2048)),
 		DefaultLangs:    split(get("MANGAKU_LANGS", "en,es")),
 		DownloadWorkers: getInt("MANGAKU_DOWNLOAD_WORKERS", 2),
@@ -44,6 +45,7 @@ func Load() Config {
 		SecureCookie:    get("MANGAKU_SECURE_COOKIE", "") == "1",
 		SuwayomiURL:     get("MANGAKU_SUWAYOMI", ""),
 		SuwayomiAuth:    get("MANGAKU_SUWAYOMI_AUTH", ""),
+		EngineURL:       get("MANGAKU_ENGINE", ""),
 		SMTPHost:        get("MANGAKU_SMTP_HOST", ""),
 		SMTPPort:        getInt("MANGAKU_SMTP_PORT", 587),
 		SMTPUser:        get("MANGAKU_SMTP_USER", ""),

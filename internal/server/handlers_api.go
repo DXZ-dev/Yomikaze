@@ -1,13 +1,17 @@
 package server
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"mangaku/internal/app"
@@ -69,6 +73,41 @@ func atoiDef(s string, def int) int {
 
 // ---------- sources & explore ----------
 
+type sourceCatalogBody struct {
+	plain, compressed []byte
+	expires           time.Time
+}
+
+type sourceCatalogCache struct {
+	mu      sync.Mutex
+	byAdult [2]sourceCatalogBody
+}
+
+func (s *Server) cachedSourceCatalog(adult bool, render func() any) sourceCatalogBody {
+	slot := 0
+	if adult {
+		slot = 1
+	}
+	cache := &s.sourcesSnapshot
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	entry := cache.byAdult[slot]
+	if time.Now().Before(entry.expires) {
+		return entry
+	}
+	plain, err := json.Marshal(render())
+	if err != nil {
+		return sourceCatalogBody{}
+	}
+	var compressed bytes.Buffer
+	writer, _ := gzip.NewWriterLevel(&compressed, gzip.BestSpeed)
+	_, _ = writer.Write(plain)
+	_ = writer.Close()
+	entry = sourceCatalogBody{plain, compressed.Bytes(), time.Now().Add(5 * time.Second)}
+	cache.byAdult[slot] = entry
+	return entry
+}
+
 func (s *Server) sources(w http.ResponseWriter, r *http.Request, u *app.User) {
 	p := s.app.GetPrefs(u.ID)
 	type srcOut struct {
@@ -76,14 +115,41 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request, u *app.User) {
 		Health string `json:"health"`
 		Ms     int64  `json:"ms,omitempty"`
 	}
-	out := []srcOut{}
-	for _, src := range s.app.Sources.List() {
-		if i := src.Info(); (!i.Adult || p.Adult()) && (r.URL.Query().Get("catalog") == "all" || !s.app.IsDown(i.ID)) && (r.URL.Query().Get("catalog") == "all" || source.LangMatchesInfo(i, p.ContentLang())) {
-			h := s.app.Health(i.ID)
-			out = append(out, srcOut{Info: i, Health: h.Status, Ms: h.Ms})
+	all := r.URL.Query().Get("catalog") == "all"
+	build := func() any {
+		out := []srcOut{}
+		for _, src := range s.app.Sources.List() {
+			info := src.Info()
+			if info.Adult && !p.Adult() {
+				continue
+			}
+			if !all && (s.app.IsDown(info.ID) || !source.LangMatchesInfo(info, p.ContentLang())) {
+				continue
+			}
+			h := s.app.Health(info.ID)
+			out = append(out, srcOut{Info: info, Health: h.Status, Ms: h.Ms})
 		}
+		return map[string]any{"sources": out}
 	}
-	s.listingJSON(w, r, map[string]any{"sources": out})
+	if !all {
+		s.listingJSON(w, r, build())
+		return
+	}
+	catalog := s.cachedSourceCatalog(p.Adult(), build)
+	if catalog.plain == nil {
+		s.fail(w, 500, "no se pudo preparar el catálogo")
+		return
+	}
+	headers := w.Header()
+	headers.Set("Content-Type", "application/json; charset=utf-8")
+	headers.Set("Cache-Control", "private, no-store")
+	headers.Set("Vary", "Accept-Encoding")
+	body := catalog.plain
+	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		headers.Set("Content-Encoding", "gzip")
+		body = catalog.compressed
+	}
+	_, _ = w.Write(body)
 }
 
 func (s *Server) explore(w http.ResponseWriter, r *http.Request, u *app.User) {
@@ -96,10 +162,6 @@ func (s *Server) explore(w http.ResponseWriter, r *http.Request, u *app.User) {
 	info := src.Info()
 	if info.Adult && !p.Adult() {
 		s.fail(w, http.StatusForbidden, errAdultOff.Error())
-		return
-	}
-	if s.app.IsDown(info.ID) {
-		s.fail(w, http.StatusServiceUnavailable, "esta fuente está caída; se está reintentando la conexión y volverá a aparecer sola")
 		return
 	}
 	page := atoiDef(r.URL.Query().Get("page"), 1)
@@ -119,16 +181,24 @@ func (s *Server) explore(w http.ResponseWriter, r *http.Request, u *app.User) {
 		s.fail(w, 404, "listado desconocido")
 		return
 	}
+	started := time.Now()
 	res, err := s.sourceListing(ctx, src, kind, q, page, s.langs(p), p.Adult())
 
 	if errors.Is(err, source.ErrUnsupported) {
 		s.fail(w, 400, "esta fuente no soporta esa operación")
 		return
 	}
+	stale := false
 	if err != nil {
 		s.log.Warn("explore failed", "source", info.ID, "err", err)
-		s.json(w, http.StatusBadGateway, map[string]any{"error": "no se pudo contactar con " + info.Name + ": " + err.Error(), "offline": true})
-		return
+		res, stale = s.staleSourceListing(info, kind, q, page, s.langs(p), p.Adult())
+		if !stale {
+			w.Header().Set("Retry-After", "2")
+			s.json(w, http.StatusServiceUnavailable, map[string]any{"error": info.Name + " no est disponible por el momento.", "offline": true})
+			return
+		}
+	} else if kind == "popular" {
+		s.app.RecordSourceSuccess(info.ID, time.Since(started))
 	}
 	items, _ := s.app.StoreListing(u.ID, info.ID, res.Items, s.langs(p))
 	out := items[:0]
@@ -137,7 +207,7 @@ func (s *Server) explore(w http.ResponseWriter, r *http.Request, u *app.User) {
 			out = append(out, m)
 		}
 	}
-	s.listingJSON(w, r, map[string]any{"items": out, "hasNext": res.HasNext, "source": info})
+	s.listingJSON(w, r, map[string]any{"items": out, "hasNext": res.HasNext, "source": info, "stale": stale})
 }
 
 // ---------- manga ----------
@@ -177,7 +247,7 @@ func (s *Server) mangaChapters(w http.ResponseWriter, r *http.Request, u *app.Us
 		cached, err := s.app.ListChapters(u.ID, m.ID, langs)
 		if err == nil && len(cached) > 0 {
 			_, sourceAvailable := s.app.Sources.Get(m.Source)
-			if sourceAvailable && time.Since(time.Unix(m.ChaptersAt, 0)) >= time.Hour {
+			if sourceAvailable && time.Since(time.Unix(m.ChaptersAt, 0)) >= app.ChapterListMaxAge {
 				s.app.RefreshChapterList(m.ID, langs)
 			}
 			s.listingJSON(w, r, map[string]any{"chapters": cached, "stale": !sourceAvailable})
@@ -208,12 +278,21 @@ func (s *Server) cover(w http.ResponseWriter, r *http.Request, u *app.User) {
 	if !ok {
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	p, err := s.app.CoverFile(ctx, m)
 	if err != nil {
-		http.NotFound(w, r)
+		w.Header().Set("Cache-Control", "private, no-store")
+		if errors.Is(err, app.ErrNotFound) {
+			http.NotFound(w, r)
+		} else {
+			w.Header().Set("Retry-After", "2")
+			http.Error(w, "portada temporalmente no disponible", http.StatusServiceUnavailable)
+		}
 		return
+	}
+	if r.URL.Query().Get("thumb") == "1" {
+		p = s.app.CoverThumbnail(p)
 	}
 	w.Header().Set("Cache-Control", "private, max-age=604800")
 	http.ServeFile(w, r, p)
@@ -425,15 +504,26 @@ func (s *Server) chapterAlternatives(w http.ResponseWriter, r *http.Request, u *
 		return
 	}
 	var number *float64
-	if !c.IsPlaceholder() {
-		number = &c.Number
+	var alts []app.Alt
+	var err error
+	if c.IsPlaceholder() {
+		alts, err = s.app.PlaceholderAlternatives(r.Context(), u.ID, m.ID, s.langs(p), p.Adult())
+		if err == nil {
+			alts = s.app.VerifyReaderAlternatives(r.Context(), u.ID, alts, p.Adult())
+		}
+	} else {
+		n := c.Number
+		if r.URL.Query().Get("next") == "1" {
+			n++
+		}
+		number = &n
+		alts, err = s.app.ChapterBackups(r.Context(), u.ID, m, s.langs(p), n, p.Adult())
 	}
-	alts, err := s.app.Alternatives(r.Context(), m.ID, s.langs(p), number, p.Adult())
 	if err != nil {
-		s.fail(w, 500, "error interno")
+		s.fail(w, 500, "no se pudieron comprobar las fuentes de respaldo")
 		return
 	}
-	s.json(w, 200, map[string]any{"alternatives": s.app.VerifyReaderAlternatives(r.Context(), u.ID, alts, p.Adult()), "chapterNumber": number})
+	s.json(w, 200, map[string]any{"alternatives": alts, "chapterNumber": number})
 }
 
 var unsafeName = regexp.MustCompile(`[^\p{L}\p{N} ._-]+`)
@@ -457,8 +547,9 @@ func (s *Server) putProgress(w http.ResponseWriter, r *http.Request, u *app.User
 		return
 	}
 	var body struct {
-		Page int  `json:"page"`
-		Read bool `json:"read"`
+		Page         int   `json:"page"`
+		FallbackFrom int64 `json:"fallbackFrom"`
+		Read         bool  `json:"read"`
 	}
 	if !s.readJSON(w, r, &body) {
 		return
@@ -466,6 +557,13 @@ func (s *Server) putProgress(w http.ResponseWriter, r *http.Request, u *app.User
 	if err := s.app.SetProgress(u.ID, c.ID, body.Page, body.Read); err != nil {
 		s.fail(w, 500, "error interno")
 		return
+	}
+	if body.FallbackFrom > 0 && body.FallbackFrom != c.ID {
+		if err := s.app.RememberReaderFallback(u.ID, body.FallbackFrom, c.ID); err != nil {
+			s.log.Warn("reader fallback history", "err", err)
+			s.fail(w, 500, "no se pudo guardar la continuidad")
+			return
+		}
 	}
 	s.json(w, 200, map[string]any{"ok": true})
 }

@@ -226,7 +226,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) meBody(u *app.User) map[string]any {
-	return map[string]any{"user": u, "prefs": s.app.GetPrefs(u.ID), "version": s.version, "emailRequired": s.app.MailEnabled() && !u.Verified}
+	return map[string]any{"user": u, "prefs": s.app.GetPrefs(u.ID), "version": s.version, "emailRequired": s.app.MailEnabled() && !u.Verified, "mailNotify": s.app.MailNotify(u.ID), "mailEnabled": s.app.MailEnabled()}
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request, u *app.User) {

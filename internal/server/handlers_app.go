@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sync"
 	"time"
 
@@ -87,11 +86,7 @@ func (s *Server) appSync(w http.ResponseWriter, r *http.Request, u *app.User) {
 	})
 }
 
-var mobileUA = regexp.MustCompile(`(?i)Android|iPhone|iPad|iPod|Mobile`)
-
-func isMobileUA(ua string) bool { return mobileUA.MatchString(ua) }
-
-// landing: la raíz del sitio ofrece la APK; el panel web antiguo sigue en /web para administración.
+// landing serves the Android download page at /get.
 func (s *Server) landing(w http.ResponseWriter, r *http.Request) {
 	rel := s.release()
 	btn := `<p class="muted">La APK todavía no está publicada en este servidor.</p>`
@@ -122,13 +117,13 @@ h1{margin:0;font-size:2.2rem;letter-spacing:-.5px}h1 b{color:#b69cff}
 ol{text-align:left;background:#12121c;border:1px solid #232338;border-radius:18px;padding:16px 16px 16px 38px;color:#cfcde0;margin:26px 0 14px}li{margin:6px 0}
 .feat{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:0 0 24px}.feat span{background:#1b1b29;border-radius:99px;padding:4px 12px;font-size:.8rem;color:#cfcde0}
 a.web{color:#7d7a92;font-size:.8rem}a.cont{display:block;margin:0 0 18px;border:1px solid #3a3a58;color:#e9e7f2;text-decoration:none;padding:13px 22px;border-radius:18px;font-weight:700;background:#161622}
-</style><script>if(location.pathname==='/'&&!/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent))location.replace('/web')</script></head><body><main>
+</style></head><body><main>
 <div class="logo"><img src="/icons/yk-icon.svg" alt="" width="92" height="92"></div>
 <h1>Yomi<b>kaze</b></h1><p class="sub">Tu biblioteca de manga, ahora como app nativa.</p>
 <div class="feat"><span>Lector vertical y paginado</span><span>Descargas al teléfono</span><span>Avisos de capítulos nuevos</span><span>Servidor primero</span></div>
 %s%s
 <a class="cont" href="/web">Continuar en el navegador</a>
-<ol><li>Pulsa el botón y abre el archivo descargado.</li><li>Si Android lo pide, permite «instalar apps de este origen».</li><li>Si Play Protect avisa «Se recomienda analizar la app», pulsa <b>Instalar sin analizar</b> (o «Analizar app» una vez: Google la revisa y no vuelve a avisar).</li><li>Abre Yomikaze e inicia sesión con tu usuario.</li></ol>
+<ol><li>Pulsa el botón y abre el archivo descargado.</li><li>Si Android lo pide, permite «instalar apps de este origen».</li><li>Si Play Protect avisa «Se recomienda analizar la app», pulsa <b>Instalar sin analizar</b> (o «Analizar app» una vez: Google la revisa y no vuelve a avisar).</li><li>Si dice «conflicto con un paquete», tienes una versión anterior firmada con otra clave: desinstálala (Ajustes → Apps → Yomikaze) e instala esta. Tu cuenta, biblioteca y progreso están en el servidor y no se pierden.</li><li>Abre Yomikaze e inicia sesión con tu usuario.</li></ol>
 <a class="web" href="/web">Usar la versión web</a>
 <script>/* si un CDN guardó esta página, el enlace y la versión se refrescan solos desde la API (que no se cachea) */
 fetch('/api/app/version',{cache:'no-store'}).then(r=>r.json()).then(v=>{if(!v.available)return;const a=document.querySelector('a.dl');if(a)a.href=v.url;const m=document.querySelector('.muted');if(m)m.innerHTML='Versión '+v.versionName+' · '+(v.size/1048576).toFixed(1)+' MB<br><span class="sha">SHA-256 '+v.sha256.slice(0,16)+'…</span>'}).catch(()=>{});</script>

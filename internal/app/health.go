@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -98,7 +99,7 @@ func (a *App) healthLoop(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(30 * time.Minute):
+		case <-time.After(5 * time.Minute):
 		}
 	}
 }
@@ -110,7 +111,19 @@ func (a *App) probeOne(ctx context.Context, s source.Source, id string) {
 	defer cancel()
 	t0 := time.Now()
 	_, err := s.Popular(cctx, 1)
-	ms := time.Since(t0).Milliseconds()
+	a.recordSourceHealth(id, time.Since(t0), err)
+}
+
+// RecordSourceSuccess clears stale failures after a successful listing.
+func (a *App) RecordSourceSuccess(id string, elapsed time.Duration) {
+	a.recordSourceHealth(id, elapsed, nil)
+}
+
+func (a *App) recordSourceHealth(id string, elapsed time.Duration, err error) {
+	if errors.Is(err, source.ErrEngineBusy) || errors.Is(err, context.Canceled) {
+		return
+	}
+	ms := elapsed.Milliseconds()
 	st := "ok"
 	switch {
 	case err != nil:

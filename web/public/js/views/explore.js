@@ -5,11 +5,17 @@ import { savePrefs } from '../prefs.js';
 
 const SK = 'mangaku.source';
 const FK = 'mangaku.explore.filters';
-const FLT0 = { status: '', genre: '', xgenre: '', zone: 'normal', lib: '', src: '', text: '', sort: '' };
+const FLT0 = { status: '', genre: '', xgenre: '', zone: '', lib: '', src: '', text: '', sort: '' };
 
 export async function view(box, [srcParam]) {
   let sources;
-  try { sources = (await get('/sources?catalog=all')).sources; } catch (e) { box.append(errorState(e, () => location.reload())); return; }
+  try {
+    sources = (await get('/sources?catalog=all'))?.sources;
+    if (!Array.isArray(sources)) {
+      sources = (await get('/sources?catalog=all', { cache: 'reload' }))?.sources;
+    }
+    if (!Array.isArray(sources)) throw new Error('No se pudo cargar el catálogo de fuentes. Intenta de nuevo.');
+  } catch (e) { box.append(errorState(e, () => location.reload())); return; }
   const ALL = { id: 'all', name: 'Todos', latest: true, adult: false, kind: 'all', lang: '' };
   if (sources.length) sources = [ALL, ...sources];
   if (!sources.length) { box.append(emptyState('🔌', 'No hay fuentes disponibles', 'Revisa la configuración del servidor.')); return; }
@@ -69,7 +75,7 @@ export async function view(box, [srcParam]) {
       const path = src.id === 'all' ? '/explore' : '/sources/' + encodeURIComponent(src.id);
       try {
         const result = await get(path + '/search?' + params, { signal: request.signal });
-        if (current === revision && box.isConnected && document.activeElement === input) showSuggestions([...items, ...(result.items || [])], term);
+        if (Array.isArray(result?.items) && current === revision && box.isConnected && document.activeElement === input) showSuggestions([...items, ...(result.items || [])], term);
       } catch {
         // Keep any matching titles already available in the current list.
       }
@@ -150,7 +156,7 @@ export async function view(box, [srcParam]) {
   }
   function drawGrid(keepBar) {
     const shown = visible();
-    grid.replaceChildren(...shown.map((m) => mangaCard(m)));
+    grid.replaceChildren(...shown.map((m, i) => mangaCard(m, { eager: i === 0 })));
     if (keepBar) { count.textContent = `${shown.length} de ${items.length}`; } else { drawFilters(); count.textContent = `${shown.length} de ${items.length}`; }
     status.replaceChildren(...(!shown.length && !loading ? [emptyState('🔍', items.length ? 'Nada coincide con los filtros' : 'Sin resultados',
       items.length ? 'Quita algún filtro o pulsa «Cargar más».' : 'Prueba con otra búsqueda, otro idioma u otra fuente.')] : []));
@@ -241,9 +247,11 @@ export async function view(box, [srcParam]) {
       const url = src.id === 'all' ? `/explore/${mode}?page=${page}${q}${zone}` : `/sources/${encodeURIComponent(src.id)}/${mode}?page=${page}${q}`;
       const res = await get(url);
       if (my !== token) return;
+      if (!Array.isArray(res?.items)) throw new Error('No se pudo cargar el listado. Intenta de nuevo.');
       items = items.concat(res.items);
       loading = false;
       drawGrid();
+      if (res.stale) status.append(h("p", { class: "muted small" }, "Mostrando resultados guardados mientras la fuente vuelve a responder."));
       if (res.failed && res.failed.length) status.append(h('p', { class: 'muted small' }, 'No respondieron: ' + res.failed.slice(0, 5).join(', ') + (res.failed.length > 5 ? '…' : '')));
       more.replaceChildren(...(res.hasNext ? [h('button', { class: 'btn', onClick: () => { page++; load(); } }, 'Cargar más')] : []));
     } catch (e) {

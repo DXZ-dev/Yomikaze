@@ -31,6 +31,8 @@ func union(a, b []string) []string {
 	return out
 }
 
+const ChapterListMaxAge = 2 * time.Minute
+
 // SyncChapters refreshes a manga's chapter list from its source. It reports
 // stale=true when the stored list was served because the source is unreachable
 // (offline), which keeps everything already known fully usable.
@@ -49,7 +51,7 @@ func (a *App) SyncChapters(ctx context.Context, mangaID int64, langs []string, f
 	have := splitLangs(m.SyncedLangs)
 	needLangs := src.Info().Kind == "api" && !slices.Equal(union(have, langs), have)
 	if m.ChaptersAt > 0 && !needLangs && !force {
-		if time.Since(time.Unix(m.ChaptersAt, 0)) < time.Hour {
+		if time.Since(time.Unix(m.ChaptersAt, 0)) < ChapterListMaxAge {
 			return false, nil
 		}
 		if a.isDown(m.Source) {
@@ -200,7 +202,9 @@ func (a *App) updateLoop(ctx context.Context) {
 
 // UpdateLibrary re-syncs chapters of every manga that sits in some library.
 func (a *App) UpdateLibrary(ctx context.Context) (updated int) {
-	a.updRunning.Store(true)
+	if !a.updRunning.CompareAndSwap(false, true) {
+		return 0
+	}
 	defer func() { a.updRunning.Store(false); a.lastUpdate.Store(time.Now().Unix()) }()
 	rows, err := a.DB.Query(`SELECT DISTINCT m.id, m.source, m.synced_langs FROM library l JOIN manga m ON m.id=l.manga_id`)
 	if err != nil {

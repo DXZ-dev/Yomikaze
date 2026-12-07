@@ -225,9 +225,142 @@ func pickAltSources(all []source.Source, current string, langs []string, allowAd
 		}
 		out = append(out, s)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return rank(out[i].Info()) < rank(out[j].Info()) })
+	sort.SliceStable(out, func(i, j int) bool {
+		ri, rj := rank(out[i].Info()), rank(out[j].Info())
+		if ri != rj {
+			return ri < rj
+		}
+		priority := func(id string) bool { return id == "sw-5943212552955476721" || id == "sw-1596411039134168890" }
+		return priority(out[i].Info().ID) && !priority(out[j].Info().ID)
+	})
 	if len(out) > maxAltSources {
 		out = out[:maxAltSources]
 	}
 	return out
+}
+
+// PlaceholderAlternatives uses exact catalog matches before searching remote sources.
+func (a *App) PlaceholderAlternatives(ctx context.Context, userID, mangaID int64, langs []string, allowAdult bool) ([]Alt, error) {
+	m, err := a.GetManga(userID, mangaID, nil)
+	if err != nil {
+		return nil, err
+	}
+	alts, err := a.knownExactAlternatives(ctx, m, langs, allowAdult)
+	if err != nil {
+		return nil, err
+	}
+	if len(alts) == 0 {
+		return a.Alternatives(ctx, mangaID, langs, nil, allowAdult)
+	}
+	for i := range alts {
+		alt := &alts[i]
+		chapters, err := a.ListChapters(userID, alt.MangaID, langs)
+		if err != nil {
+			return nil, err
+		}
+		alt.Chapters = len(chapters)
+		for j := len(chapters) - 1; j >= 0; j-- {
+			ch := chapters[j]
+			if ch.Number <= 0 || ch.IsPlaceholder() {
+				continue
+			}
+			alt.HasChapter, alt.ChapterID, alt.ChapterNumber, alt.ChapterTitle = true, ch.ID, ch.Number, ch.Title
+			alt.Downloaded = ch.Download == "done"
+			break
+		}
+	}
+	return alts, nil
+}
+
+func (a *App) knownExactAlternatives(ctx context.Context, m *Manga, langs []string, allowAdult bool) ([]Alt, error) {
+	rows, err := a.DB.QueryContext(ctx, "SELECT id, source, title FROM manga WHERE source<>? AND lower(trim(title))=lower(trim(?)) AND (adult=0 OR ?) AND (author='' OR ?='' OR lower(trim(author))=lower(trim(?))) ORDER BY id LIMIT 24", m.Source, m.Title, allowAdult, m.Author, m.Author)
+	if err != nil {
+		return nil, err
+	}
+	alts := []Alt{}
+	for rows.Next() {
+		var alt Alt
+		if err := rows.Scan(&alt.MangaID, &alt.Source, &alt.Title); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		src, ok := a.Sources.Get(alt.Source)
+		if !ok {
+			continue
+		}
+		info := src.Info()
+		if info.Adult && !allowAdult {
+			continue
+		}
+		matchesLanguage := len(langs) == 0
+		for _, lang := range langs {
+			matchesLanguage = matchesLanguage || source.LangMatchesInfo(info, lang)
+		}
+		if !matchesLanguage {
+			continue
+		}
+		alt.SourceName, alt.Match, alt.Score = info.Name, "exact", 1
+		alts = append(alts, alt)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return alts, nil
+}
+
+func (a *App) ChapterBackups(ctx context.Context, userID int64, m *Manga, langs []string, number float64, allowAdult bool) ([]Alt, error) {
+	alts, err := a.knownExactAlternatives(ctx, m, langs, allowAdult)
+	if err != nil {
+		return nil, err
+	}
+	for i := range alts {
+		alt := &alts[i]
+		chapters, err := a.ListChapters(userID, alt.MangaID, langs)
+		if err != nil {
+			continue
+		}
+		for _, c := range chapters {
+			if math.Abs(c.Number-number) < 1e-6 {
+				alt.HasChapter = true
+				alt.ChapterID = c.ID
+				alt.ChapterNumber = c.Number
+				alt.ChapterTitle = c.Title
+				alt.Downloaded = c.Download == "done"
+				break
+			}
+		}
+	}
+	checked := a.VerifyReaderAlternatives(ctx, userID, alts, allowAdult)
+	for _, alt := range checked {
+		if alt.HasChapter {
+			return checked, nil
+		}
+	}
+	remote, err := a.Alternatives(ctx, m.ID, langs, &number, allowAdult)
+	if err != nil {
+		return checked, err
+	}
+	seen := map[int64]bool{}
+	for _, alt := range checked {
+		seen[alt.MangaID] = true
+	}
+	verified := a.VerifyReaderAlternatives(ctx, userID, remote, allowAdult)
+	for _, alt := range verified {
+		if alt.Match == "exact" && !strings.EqualFold(strings.TrimSpace(m.Title), strings.TrimSpace(alt.Title)) {
+			alt.Match = "related"
+		}
+		if !seen[alt.MangaID] {
+			checked = append(checked, alt)
+			seen[alt.MangaID] = true
+		} else if alt.HasChapter {
+			for i := range checked {
+				if checked[i].MangaID == alt.MangaID {
+					checked[i] = alt
+					break
+				}
+			}
+		}
+	}
+	return checked, nil
 }

@@ -59,6 +59,8 @@ async function route() {
   if (!r) { location.replace('#/library'); return; }
   if (state.offlineMode && !OFFLINE_OK.has(r.nav) && !r.full) { location.replace('#/downloads'); return; }
   nav.querySelectorAll('a').forEach((a) => a.classList.toggle('active', a.dataset.nav === r.nav));
+  const apkNotice = root.querySelector("[data-apk-notice]");
+  if (apkNotice) apkNotice.hidden = !!r.full;
   if (!r.full) refreshXP();
   clear(main).append(spinner());
   window.scrollTo(0, 0);
@@ -219,6 +221,7 @@ function topRight() {
     link('#/settings', 'settings', 'Ajustes y cuenta'),
     h('a', { class: 'dd-item', href: '#/support' }, icon('bell'), h('span', null, 'Ayuda y soporte')),
     h('button', { class: 'dd-item', 'data-close': '1', onClick: () => showGuide() }, icon('bell'), h('span', null, 'Guía de uso')),
+    link('/get', 'download', 'App de Android (APK)'),
     link('#/downloads', 'download', 'Mis descargas'),
     link('#/history', 'clock', 'Historial'),
     link('#/stats', 'chart', 'Mis estadísticas'),
@@ -241,8 +244,10 @@ function renderShell() {
   nav = h('nav', { class: 'nav', 'aria-label': 'Principal' }, NAV.map(([key, label, ic]) =>
     h('a', { href: '#/' + key, 'data-nav': key }, icon(ic), h('span', null, label))));
   main = h('main');
+  const apkNotice = h('div', { 'data-apk-notice': '' });
   root.replaceChildren(banner, h('header', { class: 'topbar' }, h('div', { class: 'inner' },
-    h('a', { class: 'brand', href: '#/library' }, LOGO(), 'Yomikaze'), nav, topRight())), main);
+    h('a', { class: 'brand', href: '#/library' }, LOGO(), 'Yomikaze'), nav, topRight())), main, apkNotice);
+  if (!state.offlineMode) initApkBubble(apkNotice);
   updateBanner();
 }
 
@@ -250,7 +255,7 @@ onState(() => { if (banner) updateBanner(); });
 
 function startApp(me, offline = false) {
   if (me.emailRequired && !offline) { state.user = me.user; renderEmailGate(root, me.user, logout); return; }
-  state.user = me.user;
+  state.user = me.user; state.mailNotify = !!me.mailNotify;
   state.prefs = me.prefs || state.prefs;
   state.version = me.version || state.version;
   state.offlineMode = offline;
@@ -352,4 +357,3 @@ function registerSW() {
 }
 
 boot();
-initApkBubble();

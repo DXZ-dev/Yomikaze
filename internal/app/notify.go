@@ -305,13 +305,14 @@ func (a *App) SetLibrarySettings(userID, mangaID int64, s LibrarySettings) error
 }
 
 type UpdateStatus struct {
-	Running   bool  `json:"running"`
-	LastCheck int64 `json:"lastCheck"`
-	EveryHour int   `json:"everyHours"`
+	Running      bool  `json:"running"`
+	LastCheck    int64 `json:"lastCheck"`
+	EveryMinutes int   `json:"everyMinutes"`
+	EveryHour    int   `json:"everyHours"`
 }
 
 func (a *App) UpdateStatus() UpdateStatus {
-	return UpdateStatus{Running: a.updRunning.Load(), LastCheck: a.lastUpdate.Load(), EveryHour: int(a.Cfg.UpdateEvery / time.Hour)}
+	return UpdateStatus{Running: a.updRunning.Load(), LastCheck: a.lastUpdate.Load(), EveryHour: int(a.Cfg.UpdateEvery / time.Hour), EveryMinutes: int(a.Cfg.UpdateEvery / time.Minute)}
 }
 
 func (a *App) pruneNotifications() {

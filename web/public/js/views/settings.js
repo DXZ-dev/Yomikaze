@@ -117,6 +117,7 @@ export async function view(box) {
         sel([[0, 'Desactivada'], [1, '1 capítulo'], [2, '2 capítulos'], [3, '3 capítulos'], [5, '5 capítulos'], [10, '10 capítulos']], state.prefs.smartAhead || 0, (v) => savePrefs({ smartAhead: Number(v) }).catch((e) => toast(e.message, 'error')))),
       state.user.role === 'admin' && row('Descarga inteligente: limpiar lo leído', 'Borra del servidor los capítulos ya leídos (se conserva el último) para ahorrar espacio.', toggle(!!state.prefs.smartClean, (v) => savePrefs({ smartClean: v }).catch((e) => toast(e.message, 'error')))),
       row('Avisos del navegador', 'Un aviso del sistema cuando llegan capítulos nuevos con Yomikaze abierto.', toggle(browserNotifyEnabled(), async (v, el) => { el.checked = await setBrowserNotify(v); })),
+      state.user.verified && row('Avisos por correo', 'Un solo resumen por correo cuando haya capítulos nuevos en tu biblioteca (no incluye +18).', toggle(!!state.mailNotify, async (v, el) => { try { await put('/me/mailnotify', { on: v }); state.mailNotify = v; toast(v ? 'Te avisaremos por correo' : 'Avisos por correo desactivados', 'ok'); } catch (e) { el.checked = !v; toast(e.message, 'error'); } })),
       h('div', { class: 'row wrap' },
         h('a', { class: 'btn', href: '#/notifications' }, icon('bell'), 'Ver notificaciones'),
         h('button', { class: 'btn', onClick: async () => { try { await post('/library/refresh'); toast('Buscando capítulos nuevos en tu biblioteca…'); } catch (e) { toast(e.message, 'error'); } } }, icon('refresh'), 'Buscar capítulos nuevos ahora'))));

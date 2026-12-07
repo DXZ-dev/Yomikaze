@@ -11,7 +11,7 @@ export class ApiError extends Error {
 }
 
 export async function api(path, opts = {}) {
-  const init = { method: opts.method || 'GET', credentials: 'same-origin', headers: { 'X-Mangaku': '1' }, signal: opts.signal, keepalive: !!opts.keepalive };
+  const init = { method: opts.method || 'GET', credentials: 'same-origin', headers: { 'X-Mangaku': '1' }, signal: opts.signal, cache: opts.cache, keepalive: !!opts.keepalive };
   if (opts.body !== undefined) {
     init.headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(opts.body);

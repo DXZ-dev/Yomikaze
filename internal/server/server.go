@@ -24,20 +24,21 @@ import (
 const cookieName = "mangaku_session"
 
 type Server struct {
-	app         *app.App
-	log         *slog.Logger
-	version     string
-	static      http.Handler
-	login       *limiter
-	captcha     *captchaBook
-	shield      *shield
-	userFail    *limiter
-	regGlobal   *limiter
-	supportLim  *limiter
-	updMu       sync.Mutex
-	extensionMu sync.Mutex
-	listings    listingCache
-	updBusy     bool
+	sourcesSnapshot sourceCatalogCache
+	app             *app.App
+	log             *slog.Logger
+	version         string
+	static          http.Handler
+	login           *limiter
+	captcha         *captchaBook
+	shield          *shield
+	userFail        *limiter
+	regGlobal       *limiter
+	supportLim      *limiter
+	updMu           sync.Mutex
+	extensionMu     sync.Mutex
+	listings        listingCache
+	updBusy         bool
 }
 
 func New(a *app.App, web fs.FS, version string) *Server {
@@ -95,6 +96,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/me/password", user(s.changePassword))
 	mux.HandleFunc("POST /api/me/visit", user(s.visit))
 	mux.HandleFunc("GET /api/me/xp", user(s.myXP))
+	mux.HandleFunc("PUT /api/me/mailnotify", user(s.putMailNotify))
 	mux.HandleFunc("POST /api/me/email", user(s.changeEmail))
 	mux.HandleFunc("POST /api/me/email/resend", user(s.resendMyEmail))
 
@@ -190,17 +192,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/app/version", s.appVersion)
 	mux.HandleFunc("GET /api/app/sync", user(s.appSync))
 	mux.HandleFunc("POST /api/app/crash", user(s.appCrash))
-	// La raíz ofrece la APK. El panel web (PWA) queda en /web para administrar el servidor.
-	// "/": móvil → página de descarga de la APK; ordenador → página principal. /get siempre es la descarga.
 	mux.HandleFunc("GET /get", s.landing)
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Vary", "User-Agent")
-		if isMobileUA(r.UserAgent()) {
-			s.landing(w, r)
-			return
-		}
-		s.static.ServeHTTP(w, r)
-	})
+	mux.HandleFunc("GET /{$}", s.static.ServeHTTP)
 	mux.HandleFunc("GET /web", func(w http.ResponseWriter, r *http.Request) {
 		r2 := r.Clone(r.Context())
 		r2.URL.Path = "/index.html"

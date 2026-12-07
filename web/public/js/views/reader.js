@@ -11,6 +11,14 @@ export async function view(box, [idStr], ctx) {
   const persist = () => saveReaderPrefs({ ...prefs, mode: globalMode });
   const seriesModes = () => { try { return JSON.parse(localStorage.getItem(SERIES) || '{}'); } catch { return {}; } };
   const startLast = ctx.query.get('p') === 'last';
+  const resume = ctx.query.has('resume') ? Number(ctx.query.get('resume')) : NaN;
+  const fallbackFrom = ctx.query.has('fallback') ? Number(ctx.query.get('from')) : 0;
+  let automaticFallbackAttempted = false;
+  const alternativeRequest = new AbortController();
+  let preparedAlternatives;
+  function fetchAlternatives() {
+    return get('/chapters/' + id + '/alternatives', { signal: alternativeRequest.signal });
+  }
   let info = null, count = 0, cur = 0;
   let disposed = false, uiHidden = false, saveTimer = null, lastSaved = -1, hideTimer = null;
   let panel = null, settingsEl = null, pill = null, endCleanup = () => {};
@@ -25,7 +33,7 @@ export async function view(box, [idStr], ctx) {
   window.addEventListener('pointerup', () => { setTimeout(() => { sliding = false; }, 400); });
   const label = h('span', { style: { minWidth: '64px', textAlign: 'center', fontVariantNumeric: 'tabular-nums' } }, '– / –');
   const prevBtn = h('button', { class: 'btn sm', title: 'Capítulo anterior', onClick: () => goChapter(info && info.prev, true) }, icon('back'), 'Cap.');
-  const nextBtn = h('button', { class: 'btn sm', title: 'Capítulo siguiente', onClick: () => goChapter(info && info.next, false) }, 'Cap.', icon('next'));
+  const nextBtn = h('button', { class: 'btn sm', title: 'Capítulo siguiente', onClick: () => advanceChapter() }, 'Cap.', icon('next'));
   const backBtn = h('button', { class: 'btn sm icon-only', title: 'Volver', onClick: goBack }, icon('back'));
   const setBtn = h('button', { class: 'btn sm icon-only', title: 'Ajustes del lector', onClick: toggleSettings }, icon('sliders'));
   const fsBtn = h('button', { class: 'btn sm icon-only', title: 'Pantalla completa', onClick: () => { document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen?.(); } }, '⛶');
@@ -72,7 +80,7 @@ export async function view(box, [idStr], ctx) {
     recordProgress(id, cur, read);
     if (inDevice() || state.serverDown) { queueProgress(id, cur, read).catch(() => {}); return; }
     try {
-      await api(`/chapters/${id}/progress`, { method: 'PUT', body: { page: cur, read }, keepalive });
+      await api(`/chapters/${id}/progress`, { method: 'PUT', body: { page: cur, read, ...(Number.isSafeInteger(fallbackFrom) && fallbackFrom > 0 ? { fallbackFrom } : {}) }, keepalive });
     } catch (e) {
       if (e.network) queueProgress(id, cur, read).catch(() => {});
     }
@@ -89,7 +97,7 @@ export async function view(box, [idStr], ctx) {
   function paintHeader() {
     const c = info.chapter;
     titleEl.replaceChildren(h('b', null, info.manga.title), h('span', null, chapterLabel(c) + (inDevice() ? ' · guardado en el dispositivo' : ' · ' + (info.manga.sourceName || ''))));
-    prevBtn.disabled = !info.prev; nextBtn.disabled = !info.next;
+    prevBtn.disabled = !info.prev; nextBtn.disabled = !info.next && inDevice();
 
     slider.max = Math.max(0, count - 1);
     slider.dir = prefs.mode === 'paged' && prefs.dir === 'rtl' ? 'rtl' : 'ltr';
@@ -316,7 +324,30 @@ export async function view(box, [idStr], ctx) {
     root.append(pill);
   }
 
+  let checkingContinuation = false;
+  async function advanceChapter() {
+    if (!info) return;
+    if (info.next) { goChapter(info.next, false); return; }
+    if (inDevice() || checkingContinuation || info.placeholder) return;
+    checkingContinuation = true;
+    nextBtn.disabled = true;
+    try {
+      const { alternatives } = await get('/chapters/' + id + '/alternatives?next=1');
+      if (disposed) return;
+      const backup = alternatives.find((entry) => entry.hasChapter && entry.match === 'exact');
+      if (backup) goChapter(backup.chapterId, false);
+      else toast('El siguiente capítulo aún no está disponible.', '', 2500);
+    } catch {
+      if (!disposed) toast('No se pudieron comprobar las fuentes de respaldo.', '', 2500);
+    } finally {
+      checkingContinuation = false;
+      if (!disposed) nextBtn.disabled = false;
+    }
+  }
+
   async function openFallback(reason, automatic = false) {
+    if (automatic && (automaticFallbackAttempted || ctx.query.has('fallback'))) automatic = false;
+    if (automatic) automaticFallbackAttempted = true;
     closePanel();
     const boxEl = h('div', { class: 'box stack' });
     panel = h('div', { class: 'panel' }, boxEl);
@@ -330,12 +361,14 @@ export async function view(box, [idStr], ctx) {
       h('p', { class: 'muted' }, reason || 'La fuente actual no responde o el capítulo no está disponible.'),
       spinner(info?.placeholder ? 'Buscando la serie en otras fuentes…' : 'Buscando este mismo capítulo en otras fuentes…'));
     try {
-      const { alternatives, chapterNumber } = await get(`/chapters/${id}/alternatives`);
+      const { alternatives, chapterNumber } = (await preparedAlternatives) ?? await fetchAlternatives();
       if (disposed || !panel) return;
       const withCh = alternatives.filter((a) => a.hasChapter);
       const match = withCh.find((a) => a.match === 'exact');
-      if (automatic && match && !new URLSearchParams(location.hash.split('?')[1]).has('fallback')) {
-        location.replace('#/read/' + match.chapterId + '?fallback=1');
+      if (automatic && chapterNumber != null && match && !new URLSearchParams(location.hash.split('?')[1]).has('fallback')) {
+        const position = count > 0 ? cur / count : null;
+        saveNow(true);
+        location.replace('#/read/' + match.chapterId + '?fallback=1&from=' + id + (position == null ? '' : '&resume=' + position));
         return;
       }
       const without = alternatives.filter((a) => !a.hasChapter);
@@ -343,7 +376,7 @@ export async function view(box, [idStr], ctx) {
         h('h2', null, 'No se pudo cargar el capítulo'),
         h('p', { class: 'muted' }, reason || 'La fuente actual no responde o el capítulo no está disponible.'),
         withCh.length
-          ? h('div', null, h('h3', null, `Puedes leer el capítulo ${numStr(chapterNumber)} en:`),
+          ? h('div', null, h('h3', null, chapterNumber == null ? 'Capítulos disponibles en otras fuentes' : 'Puedes leer el capítulo ' + numStr(chapterNumber) + ' en:'),
             withCh.map((a) => h('div', { class: 'altitem' },
               h('div', { class: 'grow' }, h('div', { class: 'row wrap', style: { gap: '6px' } }, h('b', null, a.sourceName), matchBadge(a.match), a.downloaded && h('span', { class: 'badge ok', title: 'Capítulos guardados en el servidor' }, 'En el servidor')), h('div', { class: 'muted small' }, a.title + ' · ' + chapterLabel({ number: a.chapterNumber, title: a.chapterTitle }))),
               h('a', { class: 'btn primary sm', href: '#/read/' + a.chapterId }, a.downloaded ? 'Leer del servidor' : 'Leer aquí'))))
@@ -362,15 +395,29 @@ export async function view(box, [idStr], ctx) {
 
   function onPageError(n, el) {
     const tries = (retries[n] = (retries[n] || 0) + 1);
+    if (n === cur && !inDevice() && !ctx.query.has('fallback') && !preparedAlternatives) {
+      // Resolve metadata while the original image retries.
+      preparedAlternatives = fetchAlternatives().catch(() => null);
+    }
     if (tries <= 2) {
-      setTimeout(() => { if (!disposed) el.src = pageUrl(n) + '?r=' + tries; }, 1200 * tries);
+      setTimeout(() => { if (!disposed) el.src = pageUrl(n) + '&r=' + tries; }, 1200 * tries);
       return;
     }
     if (el.dataset && el.dataset.n !== undefined && el.parentNode && !el.parentNode.querySelector(`.retry[data-n="${n}"]`)) {
-      el.after(h('button', { class: 'retry btn', dataset: { n }, onClick: (e) => { e.currentTarget.remove(); retries[n] = 0; el.src = pageUrl(n) + '?r=' + Date.now(); } }, icon('refresh'), `Reintentar la página ${n + 1}`));
+      el.after(h('button', { class: 'retry btn', dataset: { n }, onClick: (e) => { e.currentTarget.remove(); retries[n] = 0; el.src = pageUrl(n) + '&r=' + Date.now(); } }, icon('refresh'), `Reintentar la página ${n + 1}`));
     }
     if (inDevice()) toast('No se pudo leer la página ' + (n + 1) + ' guardada en el dispositivo', 'error');
-    else showPill('Las imágenes de este capítulo no cargan desde ' + (info.manga.sourceName || 'la fuente') + '.');
+    else fallbackForPage(n);
+  }
+
+  function fallbackForPage(n) {
+    if (inDevice() || n !== cur || (retries[n] || 0) <= 2) return;
+    const reason = 'Las imágenes de este capulo no cargan desde ' + (info.manga.sourceName || 'la fuente') + '.';
+    if (automaticFallbackAttempted || ctx.query.has('fallback')) {
+      showPill(reason);
+      return;
+    }
+    openFallback(reason, true);
   }
 
   // ---------- paged mode ----------
@@ -387,6 +434,7 @@ export async function view(box, [idStr], ctx) {
       img.style.width = Math.round(img.naturalWidth * base * z) + 'px';
     };
     img.addEventListener('load', () => {
+      if (lastSaved < 0 && !info.chapter.read) saveNow(false);
       spin.style.display = 'none';
       paintZoomPaged();
       preload(cur + 1);
@@ -396,7 +444,7 @@ export async function view(box, [idStr], ctx) {
       pager.scrollTop = 0;
     });
     img.addEventListener('error', () => onPageError(cur, img));
-    const forward = () => (cur < count - 1 ? show(cur + 1) : goChapter(info.next, false));
+    const forward = () => (cur < count - 1 ? show(cur + 1) : advanceChapter());
     const backward = () => (cur > 0 ? show(cur - 1) : goChapter(info.prev, true));
     const rtl = prefs.dir === 'rtl';
     stage.append(pager);
@@ -512,6 +560,11 @@ export async function view(box, [idStr], ctx) {
     const wrap = h('div', { class: 'wrap' });
     pageEls = [];
     const load = (el) => { if (!el.src) el.src = pageUrl(Number(el.dataset.n)); };
+    const loadAhead = () => {
+      load(pageEls[cur]);
+      const ahead = navigator.connection?.saveData ? 2 : 4;
+      pageEls.slice(cur + 1, cur + 1 + ahead).forEach(load);
+    };
     let started = false;
     const pageObserver = new IntersectionObserver((entries) => entries.forEach((entry) => {
       if (entry.isIntersecting) {
@@ -537,14 +590,22 @@ export async function view(box, [idStr], ctx) {
       h('h3', null, info.next ? 'Capítulo terminado' : 'Has llegado al final'),
       h('p', { class: 'muted' }, info.next ? '¿Seguimos con el siguiente?' : 'No hay más capítulos por ahora. Te avisaremos cuando salgan nuevos.'),
       h('div', { class: 'row', style: { justifyContent: 'center' } },
-        info.next && h('button', { class: 'btn primary', onClick: () => goChapter(info.next, false) }, 'Siguiente capítulo', icon('next')),
+        (info.next || !inDevice()) && h('button', { class: 'btn primary', onClick: advanceChapter }, info.next ? 'Siguiente capítulo' : 'Buscar siguiente en otra fuente', icon('next')),
         h('button', { class: 'btn', onClick: goBack }, 'Volver a la serie')),
       endNote);
     wrap.append(endCard);
     let autoT = 0;
+    let triedAutoContinuation = false;
     const endObs = new IntersectionObserver(([e]) => {
       clearInterval(autoT); endNote.textContent = '';
-      if (!e.isIntersecting || !prefs.autoNext || !info.next || settling) return;
+      if (!e.isIntersecting || !prefs.autoNext || settling) return;
+      if (!info.next) {
+        if (!triedAutoContinuation && !inDevice()) {
+          triedAutoContinuation = true;
+          advanceChapter();
+        }
+        return;
+      }
       let n = 5;
       endNote.textContent = `Pasando al siguiente en ${n} s… (desplázate para cancelar)`;
       autoT = setInterval(() => { n--; if (n <= 0) { clearInterval(autoT); goChapter(info.next, false); } else endNote.textContent = `Pasando al siguiente en ${n} s… (desplázate para cancelar)`; }, 1000);
@@ -583,7 +644,7 @@ export async function view(box, [idStr], ctx) {
         const mid = wt.getBoundingClientRect().top + wt.clientHeight * 0.5;
         for (let i = 0; i < pageEls.length; i++) {
           const r = pageEls[i].getBoundingClientRect();
-          if (r.bottom > mid) { if (i !== cur) { cur = i; paintPos(); scheduleSave(); } break; }
+          if (r.bottom > mid) { if (i !== cur) { cur = i; loadAhead(); paintPos(); scheduleSave(); fallbackForPage(cur); } break; }
         }
         if (wt.scrollTop + wt.clientHeight >= wt.scrollHeight - 4 && cur < count - 1) { cur = count - 1; paintPos(); scheduleSave(); }
       });
@@ -593,7 +654,7 @@ export async function view(box, [idStr], ctx) {
       const el = pageEls[clamp(n)];
       el.scrollIntoView({ block: el.classList.contains('fits') ? 'center' : 'start', behavior: smooth ? 'smooth' : 'instant' });
     };
-    root._show = (n) => { const far = Math.abs(n - cur) > 1; cur = clamp(n); go(cur, !far); paintPos(); scheduleSave(); };
+    root._show = (n) => { const far = Math.abs(n - cur) > 1; cur = clamp(n); loadAhead(); go(cur, !far); paintPos(); scheduleSave(); fallbackForPage(cur); };
     const by = (px) => wt.scrollBy({ top: px, behavior: 'smooth' });
     root._key = (e) => {
       const H = wt.clientHeight;
@@ -602,7 +663,7 @@ export async function view(box, [idStr], ctx) {
         case 'ArrowUp': e.preventDefault(); by(-H * 0.18); break;
         case ' ': case 'PageDown': e.preventDefault(); by(e.shiftKey ? -H * 0.88 : H * 0.88); break;
         case 'PageUp': e.preventDefault(); by(-H * 0.88); break;
-        case 'ArrowRight': e.preventDefault(); if (cur >= count - 1) goChapter(info.next, false); else root._show(cur + 1); break;
+        case 'ArrowRight': e.preventDefault(); if (cur >= count - 1) advanceChapter(); else root._show(cur + 1); break;
         case 'ArrowLeft': e.preventDefault(); if (cur <= 0) goChapter(info.prev, true); else root._show(cur - 1); break;
         case 'Home': e.preventDefault(); root._show(0); break;
         case 'End': e.preventDefault(); wt.scrollTo({ top: wt.scrollHeight, behavior: 'smooth' }); break;
@@ -611,10 +672,13 @@ export async function view(box, [idStr], ctx) {
     };
     cur = clamp(start);
     const initialPage = pageEls[cur];
-    initialPage.addEventListener('load', loadNearby, { once: true });
+    initialPage.addEventListener('load', () => {
+      if (lastSaved < 0 && !info.chapter.read) saveNow(false);
+      loadNearby();
+    }, { once: true });
     initialPage.addEventListener('error', loadNearby, { once: true });
     wt.addEventListener('scroll', loadNearby, { once: true, passive: true });
-    load(initialPage);
+    loadAhead();
     relayout();
     pageEls[cur].addEventListener('load', () => go(cur, false), { once: true });
     go(cur, false);
@@ -687,12 +751,17 @@ export async function view(box, [idStr], ctx) {
       openFallback(info.error, true);
       return;
     }
-    const start = startLast ? count - 1 : info.chapter.read ? 0 : clamp(info.chapter.page || 0);
+    const fromBackup = ctx.query.has('fallback') && Number.isFinite(resume) && resume >= 0 && resume < 1;
+    const start = fromBackup ? clamp(Math.floor(resume * count)) : startLast ? count - 1 : info.chapter.read ? 0 : clamp(info.chapter.page || 0);
     lastSaved = -1;
     stage.replaceChildren();
     applyFit();
     prefs.mode === 'webtoon' ? buildWebtoon(start) : buildPaged(start);
     autoScroll();
+    if (fromBackup) {
+      scheduleSave();
+      toast("Continuaste el capítulo en " + info.manga.sourceName + ".", "ok");
+    }
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => !disposed && !panel && setUI(false), 2500);
   }
@@ -701,6 +770,7 @@ export async function view(box, [idStr], ctx) {
 
   return () => {
     disposed = true;
+    alternativeRequest.abort();
     clearTimeout(hideTimer); clearTimeout(saveTimer);
     saveNow(true);
     document.removeEventListener('keydown', onKey);

@@ -58,7 +58,7 @@ export function extensionPanel(sources) {
     if (busy) return;
     busy = true;
     refresh.disabled = true;
-    status.textContent = 'Consultando el catálogo de Suwayomi…';
+    status.textContent = 'Consultando el catálogo de extensiones…';
     try {
       const [result, info] = await Promise.all([
         get('/admin/extensions'), get('/admin/info').catch(() => null),
@@ -83,12 +83,12 @@ export function extensionPanel(sources) {
     if (busy) return;
     busy = true;
     draw();
-    status.textContent = 'Aplicando el cambio en Suwayomi…';
+    status.textContent = 'Aplicando el cambio en el motor…';
     try {
       const path = '/admin/extensions/' + encodeURIComponent(entry.pkgName);
       const result = await (entry.isInstalled ? del(path) : post(path, {}));
       toast(entry.isInstalled ? 'Extensión desinstalada' : 'Extensión instalada', 'ok');
-      if (!result.sourcesRefreshed) toast('Las fuentes se actualizarán cuando Suwayomi vuelva a responder.');
+      if (!result.sourcesRefreshed) toast('Las fuentes se actualizarán cuando el motor vuelva a responder.');
     } catch (error) {
       toast(error.message, 'error');
     } finally {

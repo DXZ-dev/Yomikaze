@@ -168,6 +168,22 @@ ALTER TABLE users ADD COLUMN visit_streak INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE users ADD COLUMN visit_best INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE users ADD COLUMN visit_last TEXT NOT NULL DEFAULT '';
 `,
+	// 10: aviso por correo de capítulos nuevos (opcional por usuario).
+	`
+ALTER TABLE users ADD COLUMN mail_notify INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN digest_at INTEGER NOT NULL DEFAULT 0;
+`,
+	// Record explicit source switches without moving or deleting reading progress.
+	`
+CREATE TABLE reader_fallback (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  origin_id INTEGER NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+  backup_id INTEGER NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+  PRIMARY KEY(user_id, origin_id, backup_id),
+  CHECK(origin_id <> backup_id)
+);
+CREATE INDEX reader_fallback_backup ON reader_fallback(user_id,backup_id);
+`,
 }
 
 // Open opens (creating if needed) the database at path and migrates it.
