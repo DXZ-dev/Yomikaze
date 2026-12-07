@@ -26,6 +26,7 @@ export async function view(box, [srcParam]) {
   let page = 1;
   let loading = false;
   let token = 0;
+  let listingRequest;
   let items = [];
   const flt = { ...FLT0 };
   try { Object.assign(flt, JSON.parse(localStorage.getItem(FK) || '{}')); } catch { /* defaults */ }
@@ -233,22 +234,33 @@ export async function view(box, [srcParam]) {
       }, l)));
   }
 
-  function reset() { token++; loading = false; page = 1; items = []; grid.replaceChildren(); status.replaceChildren(); more.replaceChildren(); drawModes(); load(); }
+  function reset() { listingRequest?.abort(); token++; loading = false; page = 1; items = []; grid.replaceChildren(); status.replaceChildren(); more.replaceChildren(); drawModes(); load(); }
 
   async function load() {
     if (loading) return;
     loading = true;
     const my = ++token;
+    const controller = new AbortController();
+    listingRequest = controller;
     more.replaceChildren(h('div', { class: 'spinner sm' }));
     if (page === 1) status.replaceChildren(spinner());
     try {
       const q = mode === 'search' ? `&q=${encodeURIComponent(query)}` : '';
       const zone = src.id === 'all' && flt.zone ? `&zone=${flt.zone}` : '';
       const url = src.id === 'all' ? `/explore/${mode}?page=${page}${q}${zone}` : `/sources/${encodeURIComponent(src.id)}/${mode}?page=${page}${q}`;
-      const res = await get(url);
+      const result = get(url, { signal: controller.signal });
+      if (src.id === 'all' && mode === 'search' && page === 1) {
+        get(url + '&preview=1', { signal: controller.signal }).then((preview) => {
+          if (my !== token || !loading || !preview?.items?.length) return;
+          items = preview.items;
+          drawGrid();
+          status.append(h('p', { class: 'muted small' }, 'Buscando en más fuentes…'));
+        }).catch(() => {});
+      }
+      const res = await result;
       if (my !== token) return;
       if (!Array.isArray(res?.items)) throw new Error('No se pudo cargar el listado. Intenta de nuevo.');
-      items = items.concat(res.items);
+      items = page === 1 ? (res.items.length ? res.items : items) : items.concat(res.items);
       loading = false;
       drawGrid();
       if (res.stale) status.append(h("p", { class: "muted small" }, "Mostrando resultados guardados mientras la fuente vuelve a responder."));
@@ -264,6 +276,7 @@ export async function view(box, [srcParam]) {
       }
       if (page === 1) status.replaceChildren(err); else status.replaceChildren(err);
     } finally {
+      controller.abort();
       if (my === token) loading = false;
     }
   }
@@ -272,6 +285,7 @@ export async function view(box, [srcParam]) {
   box.append(h('h1', null, 'Explorar'), pills, h('div', { style: { height: '10px' } }), form, filterBar, modeTabs, h('div', { style: { height: '16px' } }), grid, status, more);
   load();
   return () => {
+    listingRequest?.abort();
     token++;
     hideSuggestions();
     document.removeEventListener('click', closeOnClick);

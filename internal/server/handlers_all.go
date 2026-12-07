@@ -34,13 +34,14 @@ func (s *Server) exploreAll(w http.ResponseWriter, r *http.Request, u *app.User)
 	p := s.app.GetPrefs(u.ID)
 	zone := r.URL.Query().Get("zone") // "", normal, adult
 	page := atoiDef(r.URL.Query().Get("page"), 1)
+	preview := kind == "search" && page == 1 && r.URL.Query().Get("preview") == "1"
 	want := p.ContentLang()
 	langs := s.langs(p)
 	var catalog []*app.Manga
 	if kind == "search" && page == 1 {
 		var exact bool
 		catalog, exact = s.catalogMatches(r.Context(), u.ID, q, langs, zone, p.Adult())
-		if exact {
+		if exact || preview && len(catalog) > 0 {
 			s.listingJSON(w, r, map[string]any{"items": catalog, "hasNext": false})
 			return
 		}
@@ -94,6 +95,9 @@ func (s *Server) exploreAll(w http.ResponseWriter, r *http.Request, u *app.User)
 	budget := 3 * time.Second
 	if kind == "search" {
 		budget = 5 * time.Second
+		if preview {
+			budget = 1200 * time.Millisecond
+		}
 	}
 	ctx, cancel := context.WithTimeout(base, budget)
 	defer cancel()
@@ -140,7 +144,9 @@ func (s *Server) exploreAll(w http.ResponseWriter, r *http.Request, u *app.User)
 	next := false
 	for _, r := range results {
 		if r.err != nil {
-			s.log.Warn("explore all: source failed", "source", r.info.ID, "err", r.err)
+			if !preview {
+				s.log.Warn("explore all: source failed", "source", r.info.ID, "err", r.err)
+			}
 			failed = append(failed, r.info.Name)
 		}
 		next = next || r.next
